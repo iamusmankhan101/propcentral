@@ -178,3 +178,14 @@ test('leads delete for admins only, and never while they hold a booking', async 
   const audit = await (await get('/audit?entity=lead', admin)).json()
   assert.ok(audit.some(a => a.action === 'delete' && a.entity_id === spare.id), 'the deletion is written to the audit trail')
 })
+
+test('signed-in password checks are rate limited per account', async t => {
+  const base = await boot(t, 45000 + (process.pid % 1000))
+  const token = (await (await post(base, '/login', { email: 'agent1@propcentral.local', password: 'password123' })).json()).token
+  const auth = { authorization: 'Bearer ' + token }
+  for (let i = 0; i < 5; i++) assert.equal((await post(base, '/me/password', { current: 'wrong' + i, password: 'NewPass2026x' }, auth)).status, 400)
+  const sixth = await post(base, '/me/password', { current: 'password123', password: 'NewPass2026x' }, auth)
+  assert.equal(sixth.status, 429, 'the sixth guess is refused even with the right password')
+  assert.ok(sixth.headers.get('retry-after'))
+  assert.equal((await post(base, '/me/2fa/disable', { password: 'password123' }, auth)).status, 429, '2FA disable shares the same counter')
+})

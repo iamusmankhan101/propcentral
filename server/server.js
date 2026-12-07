@@ -415,6 +415,10 @@ const overLimit = (key, max, windowMs) => {
 }
 const API_PER_MIN = +(process.env.API_RATE_LIMIT || 1200)
 const PUBLIC_PER_MIN = +(process.env.PUBLIC_RATE_LIMIT || 120)
+const USER_PER_MIN = +(process.env.USER_RATE_LIMIT || 600)
+// Signed-in actions that check a secret or cost money, counted in the database so they hold across instances
+const pwCheck = req => rateHit(rateKey('pw-check', req.user.id), 5, 15 * 60e3, 'Too many password attempts')
+const smsCap = req => rateHit(rateKey('sms', req.user.id), 40, 3600e3, 'Too many text messages sent')
 // Unauthenticated surfaces: sign-in, sign-up, share links and integration hooks
 const PUBLIC_PATHS = /^\/api\/(login|register|forgot-password|reset-password|inbound|portal|public|files|overlay-images|webhooks)(\/|$)/
 const CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; " +
@@ -1016,6 +1020,10 @@ app.use('/api', (req, _res, next) => {
   const u = one(`SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND u.active=1 AND s.created_at>?`,
     token, new Date(Date.now() - 7 * 864e5).toISOString())
   if (!u) throw err(401, 'Please log in')
+  // Per account, so switching IPs does not lift the per-IP cap.
+  // ponytail: in-memory like the per-IP cap, so each serverless instance counts on its own; move to rate_limits if one account floods several instances
+  const wait = overLimit('user:' + u.id, USER_PER_MIN, 60e3)
+  if (wait) { const e = err(429, `Too many requests. Try again in ${wait} second${wait === 1 ? '' : 's'}.`); e.retryAfter = wait; throw e }
   req.user = u
   req.token = token
   next()
@@ -1055,6 +1063,7 @@ app.patch('/api/me', (req, res) => {
 app.post('/api/me/password', (req, res) => {
   const current = typeof req.body.current === 'string' ? req.body.current : ''
   const pass = typeof req.body.password === 'string' ? req.body.password : ''
+  pwCheck(req)
   if (current.length > 200 || !checkPw(current, req.user.pass)) throw err(400, 'Current password is wrong')
   const problem = L.passwordProblem(pass)
   if (problem) throw err(400, problem)
@@ -1077,6 +1086,7 @@ app.post('/api/me/2fa/setup', (req, res) => {
   res.json({ secret, uri: `otpauth://totp/Estate%20Centric:${encodeURIComponent(req.user.email)}?secret=${secret}&issuer=Estate%20Centric` })
 })
 app.post('/api/me/2fa/enable', (req, res) => {
+  rateHit(rateKey('2fa-enable', req.user.id), 5, 15 * 60e3, 'Too many code attempts')
   if (!checkTotp(req.user.totp_secret, req.body.code)) throw err(400, 'That code is not right. Check the time on your phone and try the newest code.')
   run("UPDATE users SET totp_on=1, two_factor_method='totp' WHERE id=?", req.user.id)
   run('DELETE FROM sessions WHERE user_id=? AND token<>?', req.user.id, req.token) // other devices must log in again with a code
@@ -1084,6 +1094,7 @@ app.post('/api/me/2fa/enable', (req, res) => {
   res.json({ ok: true, method: 'totp' })
 })
 app.post('/api/me/2fa/disable', (req, res) => {
+  pwCheck(req)
   if (!checkPw(String(req.body.password || ''), req.user.pass)) throw err(400, 'Wrong password')
   run('UPDATE users SET totp_on=0, totp_secret=NULL, two_factor_method=NULL WHERE id=?', req.user.id)
   log(req, '2fa_off', 'user', req.user.id)
@@ -1233,6 +1244,7 @@ function sendXlsxExport(req, res) {
 // Export approval: branch managers ask, export holders (sales head, admin) approve, the requester downloads once
 const exporters = () => all('SELECT * FROM users WHERE active=1').filter(u => can(u, 'export'))
 app.post('/api/exports', guard('request_export'), (req, res) => {
+  rateHit(rateKey('export-req', req.user.id), 20, 3600e3, 'Too many export requests')
   const reason = req.body.reason?.trim()
   if (!reason) throw err(400, 'Say why you need the export')
   const id = run('INSERT INTO export_requests(user_id,query,reason,created_at) VALUES(?,?,?,?)', req.user.id, JSON.stringify(req.body.query || {}), reason, now()).lastInsertRowid
@@ -1272,6 +1284,7 @@ app.post('/api/leads', (req, res) => {
 })
 
 app.post('/api/leads/import', guard('import'), (req, res) => {
+  rateHit(rateKey('import', req.user.id), 30, 3600e3, 'Too many imports') // dry runs count too
   const rows = req.body.rows || []
   if (req.body.commit) planCap(req.user, 'leads', rows.length)
   const report = rows.map((row, i) => {
@@ -1429,7 +1442,9 @@ app.post('/api/leads/:id/visits', (req, res) => {
   addActivity(lead.id, req.user.id, 'system', `Site visit scheduled at ${site.name} for ${req.body.scheduled_at}`)
   run('UPDATE leads SET next_action_at=? WHERE id=?', req.body.scheduled_at, lead.id)
   if (S('statuses').indexOf(lead.status) < S('statuses').indexOf('Visit Scheduled')) applyStatus(lead, 'Visit Scheduled', req.user.id)
-  sendSms(lead.phone, `Your visit to ${site.name} is confirmed for ${new Date(req.body.scheduled_at).toLocaleString('en-PK', { timeZone: 'Asia/Karachi' })}.`)
+  let canText = true
+  try { smsCap(req) } catch { canText = false } // over the cap the visit is still saved; only the text is held back
+  if (canText) sendSms(lead.phone, `Your visit to ${site.name} is confirmed for ${new Date(req.body.scheduled_at).toLocaleString('en-PK', { timeZone: 'Asia/Karachi' })}.`)
   log(req, 'create', 'visit', id)
   res.json({ id })
 })
@@ -1443,6 +1458,7 @@ app.post('/api/visits/:id/checkin', (req, res) => {
   if (typeof lat !== 'number' || typeof lng !== 'number') throw err(400, 'Location required')
   const d = Math.round(L.distanceM(lat, lng, site.lat, site.lng))
   if (d > site.radius_m) throw err(400, `You are ${d} m from ${site.name}. Allowed radius: ${site.radius_m} m.`)
+  smsCap(req) // each check-in texts a new code: also stops re-checking in to reset the 5 wrong-code limit forever
   const otp = String(crypto.randomInt(100000, 1000000))
   run(`UPDATE visits SET status='checked_in', otp=?, otp_attempts=0, distance_m=?, checked_in_at=? WHERE id=?`, otp, d, now(), v.id)
   sendSms(lead.phone, `Your visit verification code is ${otp}. Share it with your agent only at the site.`)
