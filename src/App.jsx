@@ -50,7 +50,7 @@ function Login() {
     run(async () => {
       if (forgot) {
         await api('/forgot-password', { body: { email: body.email } })
-        setNotice('If that email has an account, an admin has been notified. They will send you a one-time reset link.')
+        setNotice('If that email has an account, a password reset link has been sent. Check your inbox and spam folder.')
         return
       }
       if (signup) {

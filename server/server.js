@@ -917,15 +917,20 @@ app.post('/api/resend-verification', async (req, res) => {
   res.json({ ok: true, email_sent: !!sent?.ok }) // always succeeds — don't reveal if email exists
 })
 
-// "Forgot password": the answer never reveals whether the email exists, and no reset secret is emailed
-// or logged. Admins are notified and hand the user a one-time link from Users.
-app.post('/api/forgot-password', (req, res) => {
+// "Forgot password": the answer never reveals whether the email exists. A matching active account
+// receives a one-time reset link by email, while admins are also notified for support visibility.
+app.post('/api/forgot-password', async (req, res) => {
   const ip = req.ip || 'local'
   rateHit(rateKey('forgot-ip', ip), 5, 3600e3, 'Too many reset requests from this address')
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : ''
   if (email) rateHit(rateKey('forgot-user', email), 3, 3600e3, 'Too many reset requests for this account')
   const u = email && one('SELECT * FROM users WHERE email=? AND active=1', email)
   if (u) {
+    const token = issueReset(u.id)
+    const siteUrl = (process.env.SITE_URL || 'https://app.estatecentric.com').replace(/\/$/, '')
+    const resetUrl = `${siteUrl}/#/reset?token=${token}`
+    const sent = await sendEmail(email, 'Reset your Estate Centric password', `<div style="font-family:Arial,sans-serif;max-width:520px;padding:24px;border:1px solid #eee;border-radius:12px"><h2 style="margin:0 0 12px;color:#171717">Reset your password</h2><p style="color:#555;line-height:1.6">Hi ${u.name}, we received a request to reset your Estate Centric password.</p><p style="margin:24px 0"><a href="${resetUrl}" style="display:inline-block;padding:12px 22px;background:#f25c00;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">Reset password</a></p><p style="color:#888;font-size:12px">This secure link expires in 30 minutes and works once. If you did not request this, you can ignore this email.</p></div>`)
+    if (!sent.ok) console.warn(`[password reset] Could not email ${email}: ${sent.error || 'unknown error'}`)
     for (const a of all('SELECT * FROM users WHERE active=1').filter(a => can(a, 'manage_users')))
       notify(a.id, `Password reset requested for ${u.name} (${u.email}). Open Users and copy their reset link.`, null)
     audit(null, 'password_reset_requested', 'user', u.id, { email }, ip)
