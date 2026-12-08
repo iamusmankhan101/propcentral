@@ -546,10 +546,10 @@ export default function App() {
   if (share) return <SharePage token={share[1]} view={share[2]} /> // property link a lead opens: no login
   const portal = route.match(/^\/portal\/([a-f0-9]+)(?:\/receipts\/(\d+))?$/)
   if (portal) return <Portal token={portal[1]} receipt={portal[2]} key={route} /> // buyer link: no login
+  if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
   if (signedOut) return <Login />
   if (metaError) return <p className="error">{metaError}</p>
   if (!meta) return <p className="muted pad">Loading…</p>
-  if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
 
   const [path, query = ''] = route.split('?')
   const leadId = path.match(/^\/leads\/(\d+)/)?.[1]
