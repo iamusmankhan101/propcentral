@@ -428,9 +428,10 @@ function WorkspacesPanel() {
     reload()
   }
 
-  const setActive = async (u, on) => {
+  const setActive = async (u, on, paid = false) => {
     if (!on && !confirm(`Deactivate ${u.name}? Its whole team is signed out and can't log in.`)) return
-    await api(`/platform/accounts/${u.id}/active`, { body: { active: on } })
+    if (paid && !confirm(`Activate ${u.name} and remove its trial (mark paid)?`)) return
+    await api(`/platform/accounts/${u.id}/active`, { body: { active: on, paid } })
     reload()
   }
 
@@ -590,6 +591,11 @@ function WorkspacesPanel() {
                       <button type="button" onClick={() => setActive(u, !u.active)} style={{ padding: '5px 10px', borderRadius: 6, border: `1px solid ${u.active ? '#fde68a' : '#bbf7d0'}`, background: u.active ? '#fffbeb' : '#f0fdf4', color: u.active ? '#d97706' : '#059669', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
                         {u.active ? 'Deactivate' : 'Activate'}
                       </button>
+                      {!u.paid_at && (
+                        <button type="button" onClick={() => setActive(u, true, true)} title="Activate the account and end its trial" style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #bbf7d0', background: '#059669', color: '#fff', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
+                          Activate &amp; Remove Trial
+                        </button>
+                      )}
                       {!u.paid_at && (
                         <button type="button" onClick={() => markPaid(u)} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #bbf7d0', background: '#f0fdf4', color: '#059669', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
                           Mark Paid

@@ -2010,12 +2010,15 @@ app.post('/api/platform/accounts/:id/active', platformOnly, (req, res) => {
   if (!acct) throw err(404, 'Account not found')
   if (acct.owner_id != null) throw err(400, 'Activate the main account, not a user added under it')
   const on = req.body.active === true
-  if (on) run('UPDATE users SET active=1, email_verified=1 WHERE id=?', acct.id)
+  if (on) {
+    run('UPDATE users SET active=1, email_verified=1 WHERE id=?', acct.id)
+    if (req.body.paid === true) markPaid(acct.id) // also ends the trial
+  }
   else {
     run('UPDATE users SET active=0 WHERE id=? OR owner_id=?', acct.id, acct.id)
     run('DELETE FROM user_sessions WHERE user_id IN (SELECT id FROM users WHERE id=? OR owner_id=?)', acct.id, acct.id)
   }
-  log(req, on ? 'activate_account' : 'deactivate_account', 'user', acct.id, {})
+  log(req, on ? 'activate_account' : 'deactivate_account', 'user', acct.id, { paid: on && req.body.paid === true })
   res.json({ id: acct.id, active: on })
 })
 // Which product modules a company can use. Set on its main account so everyone under it inherits the same
