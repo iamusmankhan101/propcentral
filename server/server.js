@@ -1997,6 +1997,20 @@ app.get('/api/platform/accounts', platformOnly, (_req, res) => {
     open_leads: us.filter(u => u.id === m.id || u.owner_id === m.id).reduce((s, u) => s + (u.open_leads || 0), 0),
   })))
 })
+// Activate (e.g. a sign-up that never verified its email) or deactivate a whole company; deactivating signs it out.
+app.post('/api/platform/accounts/:id/active', platformOnly, (req, res) => {
+  const acct = one('SELECT id, owner_id FROM users WHERE id=? AND role!=?', +req.params.id, 'platform')
+  if (!acct) throw err(404, 'Account not found')
+  if (acct.owner_id != null) throw err(400, 'Activate the main account, not a user added under it')
+  const on = req.body.active === true
+  if (on) run('UPDATE users SET active=1, email_verified=1 WHERE id=?', acct.id)
+  else {
+    run('UPDATE users SET active=0 WHERE id=? OR owner_id=?', acct.id, acct.id)
+    run('DELETE FROM user_sessions WHERE user_id IN (SELECT id FROM users WHERE id=? OR owner_id=?)', acct.id, acct.id)
+  }
+  log(req, on ? 'activate_account' : 'deactivate_account', 'user', acct.id, {})
+  res.json({ id: acct.id, active: on })
+})
 // Which product modules a company can use. Set on its main account so everyone under it inherits the same
 // navigation; who inside the company actually sees a module is then the permission matrix's job.
 app.post('/api/platform/accounts/:id/modules', platformOnly, (req, res) => {

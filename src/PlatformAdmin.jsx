@@ -428,6 +428,12 @@ function WorkspacesPanel() {
     reload()
   }
 
+  const setActive = async (u, on) => {
+    if (!on && !confirm(`Deactivate ${u.name}? Its whole team is signed out and can't log in.`)) return
+    await api(`/platform/accounts/${u.id}/active`, { body: { active: on } })
+    reload()
+  }
+
   const setModule = async (u, modId, on) => {
     const other = parseModules(u.modules).filter(x => x !== modId && x !== 'property')
     await api(`/platform/accounts/${u.id}/modules`, { body: { modules: on ? [...other, modId] : other } })
@@ -553,7 +559,9 @@ function WorkspacesPanel() {
                     <div style={{ fontSize: 10.5, color: '#9898b0' }}>PKR {(PLANS.find(p => p.id === u.plan)?.monthly || 0).toLocaleString('en-PK')}/mo</div>
                   </td>
                   <td style={{ padding: '14px 16px' }}>
-                    {u.paid_at ? (
+                    {!u.active ? (
+                      <span style={{ padding: '3px 8px', borderRadius: 12, background: '#f4f4f8', color: '#6b6b8a', fontSize: 11, fontWeight: 800 }}>Inactive</span>
+                    ) : u.paid_at ? (
                       <span style={{ padding: '3px 8px', borderRadius: 12, background: '#ecfdf5', color: '#059669', fontSize: 11, fontWeight: 800 }}>Paid</span>
                     ) : u.trial_ends_at ? (
                       <span style={{ padding: '3px 8px', borderRadius: 12, background: u.trial_ends_at < new Date().toISOString() ? '#fef2f2' : '#fffbeb', color: u.trial_ends_at < new Date().toISOString() ? '#dc2626' : '#d97706', fontSize: 11, fontWeight: 800 }}>
@@ -579,6 +587,9 @@ function WorkspacesPanel() {
                   </td>
                   <td style={{ padding: '14px 16px' }}>
                     <div style={{ display: 'flex', gap: 6 }}>
+                      <button type="button" onClick={() => setActive(u, !u.active)} style={{ padding: '5px 10px', borderRadius: 6, border: `1px solid ${u.active ? '#fde68a' : '#bbf7d0'}`, background: u.active ? '#fffbeb' : '#f0fdf4', color: u.active ? '#d97706' : '#059669', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
+                        {u.active ? 'Deactivate' : 'Activate'}
+                      </button>
                       {!u.paid_at && (
                         <button type="button" onClick={() => markPaid(u)} style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #bbf7d0', background: '#f0fdf4', color: '#059669', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>
                           Mark Paid
