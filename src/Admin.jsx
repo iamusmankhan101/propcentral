@@ -15,6 +15,7 @@ export function Users() {
   const { run, error, busy, setError } = useAction()
   const [msg, setMsg] = useState('')
   const [resetLink, setResetLink] = useState('')
+  const [inviteDetails, setInviteDetails] = useState(null)
   const [expanded, setExpanded] = useState(null)
   const [tab, setTab] = useState('directory')
   const teams = m.teams.map(t => [t.id, t.name]), branches = m.branches.map(b => [b.id, b.name])
@@ -37,6 +38,7 @@ export function Users() {
         try {
           const r = await api(`/users/${id}/invite`, { body: {} })
           setResetLink(r.invite_url)
+          setInviteDetails({ name: body.name, email: body.email, emailSent: r.email_sent, expiresAt: r.expires_at })
           setMsg(`${body.name} added. ${r.email_sent ? 'An invitation was emailed.' : 'Email is not configured, so share the link below.'}`)
         } catch (inviteError) {
           setMsg(`${body.name} was added, but the invitation link could not be generated. Use Invite link in the user row to retry.`)
@@ -70,6 +72,7 @@ export function Users() {
   const invite = u => run(async () => {
     const r = await api(`/users/${u.id}/invite`, { body: {} })
     setResetLink(r.invite_url)
+    setInviteDetails({ name: u.name, email: u.email, emailSent: r.email_sent, expiresAt: r.expires_at })
     setMsg(`${r.email_sent ? 'Invitation emailed' : 'Email is not configured; invite link generated'} for ${u.name}. It expires in 30 minutes and works once.`)
   })
   const addOrg = (path, body) => run(async () => { await api(path, { body }); done('Added') })
@@ -85,10 +88,14 @@ export function Users() {
       {tab === 'performance' && !isPlatform ? <UserPerformance /> : <>
       {msg && <p className="ok">{msg}</p>}
       {error && <p className="error" onClick={() => setError('')}>{error}</p>}
-      {resetLink && <div className="card row between reset-link">
-        <input readOnly value={resetLink} onFocus={e => e.target.select()} aria-label="Invitation link" />
-        <button onClick={() => { navigator.clipboard?.writeText(resetLink); setMsg('Reset link copied') }}>Copy</button>
-        <button className="ghost" onClick={() => setResetLink('')}>Dismiss</button>
+      {resetLink && <div className="card invite-result">
+        <div className="invite-result-head">
+          <div className="invite-success-icon"><Icon name="check" size={18} /></div>
+          <div><strong>Invitation ready</strong><small>{inviteDetails?.emailSent ? `Sent to ${inviteDetails.email}` : 'Email is not configured — share the link manually'}</small></div>
+          <button className="ghost invite-dismiss" onClick={() => { setResetLink(''); setInviteDetails(null) }} aria-label="Dismiss invitation result">✕</button>
+        </div>
+        <div className="invite-link-row"><input readOnly value={resetLink} onFocus={e => e.target.select()} aria-label="Invitation link" /><button onClick={() => { navigator.clipboard?.writeText(resetLink); setMsg('Invitation link copied') }}><Icon name="import" size={15} /> Copy link</button></div>
+        <div className="invite-result-foot"><span><Icon name="clock" size={14} /> Expires in 30 minutes · one-time use</span><button className="ghost" onClick={() => window.open(resetLink, '_blank', 'noopener,noreferrer')}>Preview link</button></div>
       </div>}
       <div className="card scroll">
         <table>
@@ -137,38 +144,23 @@ export function Users() {
       </div>
 
       {showCreate ? (
-        <form className="card grid" onSubmit={create}>
-          <div className="wide row space-between between">
-            <h3 style={{margin:0}}>{isPlatform ? 'Create new company workspace' : 'Create account'}</h3>
-            <button type="button" className="ghost" onClick={() => setShowCreate(false)}>✕ Cancel</button>
+        <form className="invite-create" onSubmit={create}>
+          <div className="invite-create-main">
+            <div className="invite-form-title"><div><span className="eyebrow">TEAM ACCESS</span><h3>{isPlatform ? 'Create a company workspace' : 'Invite a teammate'}</h3><p className="muted">Set up their access once. They’ll receive a secure link to finish their account.</p></div><button type="button" className="ghost" onClick={() => setShowCreate(false)}>Cancel</button></div>
+            <div className="grid invite-fields">
+              <label>{isPlatform ? 'Company / admin name' : 'Full name'}<input name="name" placeholder={isPlatform ? 'e.g. Apex Real Estate' : 'e.g. Sarah Ahmed'} required autoFocus /></label>
+              <label>{isPlatform ? 'Admin email' : 'Work email'}<input name="email" type="email" placeholder="name@company.com" required /></label>
+              <label>Phone <small className="muted">Optional</small><input name="phone" placeholder="03xx xxxxxxx" /></label>
+              {isPlatform ? <label>Plan<Select name="plan" options={PLANS.map(p => [p.id, `${p.name} (PKR ${p.monthly.toLocaleString('en-PK')}/mo)`])} defaultValue="solo" blank={null} /></label> : <label>Role<Select name="role" options={m.roles.map(r => [r.key, r.label])} defaultValue="agent" blank={null} /></label>}
+              {!isPlatform && <><label>Team<Select name="team_id" options={teams} blank="No team" /></label><label>Branch<Select name="branch_id" options={branches} blank="No branch" /></label><label className="invite-password">Password <small className="muted">Optional — leave blank to let them set it</small><input name="password" type="password" minLength="10" maxLength="200" placeholder="Leave blank for secure invite" /></label></>}
+            </div>
+            <div className="invite-form-actions"><button disabled={busy}>{isPlatform ? 'Create workspace & get setup link' : 'Send invitation'}</button><span className="muted"><Icon name="lock" size={13} /> Secure one-time link · expires in 30 minutes</span></div>
           </div>
-          <label>Company / Admin Name<input name="name" placeholder={isPlatform ? 'e.g. Apex Real Estate' : 'Full name'} required autoFocus /></label>
-          <label>Admin Email<input name="email" type="email" placeholder="admin@company.com" required /></label>
-          <label>Phone (optional)<input name="phone" placeholder="03xx xxxxxxx" /></label>
-          {isPlatform ? (
-            <label>Plan
-              <Select name="plan" options={PLANS.map(p => [p.id, `${p.name} (PKR ${p.monthly.toLocaleString('en-PK')}/mo)`])} defaultValue="solo" blank={null} />
-            </label>
-          ) : (
-            <>
-              <label>Role<Select name="role" options={m.roles.map(r => [r.key, r.label])} defaultValue="agent" blank={null} /></label>
-              <label>Team<Select name="team_id" options={teams} blank="—" /></label>
-              <label>Branch<Select name="branch_id" options={branches} blank="—" /></label>
-              <label title="Leave blank — a set-password link is generated automatically and shown after saving">
-              Password <small className="muted">(optional — leave blank to invite them to set it)</small>
-                <input name="password" type="password" minLength="10" maxLength="200" placeholder="Leave blank to auto-generate" />
-              </label>
-            </>
-          )}
-          <div className="wide">
-            <button disabled={busy}>
-              {isPlatform ? 'Create Workspace & Generate Setup Link' : 'Invite user & generate link'}
-            </button>
-          </div>
+          <aside className="invite-create-aside"><div className="invite-aside-icon"><Icon name="send" size={20} /></div><strong>What happens next?</strong><ol><li>The account is added to your workspace.</li><li>They receive an invitation email, if configured.</li><li>They set their password and sign in.</li></ol><div className="invite-note"><Icon name="users" size={15} /><span>Permissions follow the selected role. You can adjust team, branch, and role later.</span></div></aside>
         </form>
       ) : (
         <div style={{marginBottom:'16px'}}>
-          <button onClick={() => { setShowCreate(true); setMsg(''); setResetLink('') }}>
+          <button onClick={() => { setShowCreate(true); setMsg(''); setResetLink(''); setInviteDetails(null) }}>
             <Icon name="users" size={15} /> {isPlatform ? 'Create new company workspace' : 'Create account'}
           </button>
         </div>
