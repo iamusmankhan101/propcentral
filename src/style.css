@@ -405,9 +405,15 @@ option { color: var(--text); font-size: 14px; }
 .trial-bar a { margin-left: auto; color: var(--s1); font-weight: 700; text-decoration: none; }
 .trial-ended { flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
 @media (max-width: 800px) {
-  .login-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .login-bg { padding: 0; min-height: 90px; }
+  .login-page { display: block; min-height: 100dvh; padding: 0; }
+  .login-bg { min-height: 180px; height: 180px; padding: calc(env(safe-area-inset-top) + 24px) 24px 24px; border-radius: 0 0 34px 34px; align-items: flex-start; justify-content: flex-start; }
   .login-bg p, .login-bg small { display: none; }
+  .login-logo { position: static; width: min(230px, 82vw); margin: 0; padding: 10px 14px; border-radius: 24px; }
+  .login-side { display: block; padding: 34px 24px calc(34px + env(safe-area-inset-bottom)); }
+  .login { width: min(100%, 460px); margin: 0 auto; gap: 12px; }
+  .login h1 { font-size: 32px; letter-spacing: -.04em; }
+  .login .muted { font-size: 16px; line-height: 1.45; }
+  .login button { min-height: 54px; border-radius: 16px; }
 }
 
 details summary { cursor: pointer; text-transform: capitalize; }

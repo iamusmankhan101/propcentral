@@ -11,7 +11,15 @@ export async function api(path, { method, body } = {}) {
   if (r.status === 401 && path !== '/login') dispatchEvent(new Event('signed-out')) // App shows the sign-in screen
   const d = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
   if (!r.ok) {
-    const e = new Error(typeof d === 'object' ? d.error || r.statusText : d || r.statusText)
+    const serverMessage = typeof d === 'object' ? d.error || r.statusText : d || r.statusText
+    const message = path === '/login' && r.status === 401
+      ? 'We could not sign you in. Check your email and password, or reset your password.'
+      : r.status >= 500
+        ? 'Something went wrong on our side. Please try again shortly.'
+        : r.status === 401
+          ? 'Your session has expired. Please sign in again.'
+          : serverMessage
+    const e = new Error(message)
     e.status = r.status
     e.data = typeof d === 'object' ? d : {} // extra fields the server attaches, e.g. trial_ended
     throw e
