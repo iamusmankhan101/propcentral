@@ -221,32 +221,88 @@ export function Users() {
   )
 }
 
+const PERIODS = [['day', 'Daily'], ['week', '7 days'], ['month', 'Month']]
+const fmtMoney = n => `PKR ${Number(n || 0).toLocaleString('en-PK')}`
+const fmtMin = n => (n == null ? '—' : n < 60 ? `${n} min` : `${Math.floor(n / 60)}h ${n % 60}m`)
+// [key, heading, format, summed in the totals row]
+const PERF_COLS = [
+  ['new_leads', 'New leads'], ['contacted', 'Contacted', (v, r) => `${v} (${r.contact_rate}%)`], ['avg_response_min', 'Avg response', fmtMin, false],
+  ['calls', 'Calls'], ['other_activities', 'WhatsApp, meetings…'], ['visits', 'Visits'], ['bookings', 'Bookings'], ['sales', 'Sales', fmtMoney],
+  ['lost', 'Lost'], ['open_leads', 'Open now'], ['overdue', 'Overdue follow-ups'], ['total_leads', 'All-time leads'],
+]
+
 function UserPerformance() {
+  const [period, setPeriod] = useState('day')
   const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'))
   const [query, setQuery] = useState('')
-  const [activeOnly, setActiveOnly] = useState(false)
-  const [data, , error] = useApi('/users/performance?date=' + encodeURIComponent(date))
+  const [activeOnly, setActiveOnly] = useState(true)
+  const [data, , error] = useApi(`/users/performance?period=${period}&date=${encodeURIComponent(date)}`)
   const rows = (data?.rows || []).filter(u => (!activeOnly || u.active) && (!query || `${u.name} ${u.email} ${u.role}`.toLowerCase().includes(query.toLowerCase())))
-  const fmtMoney = n => `PKR ${Number(n || 0).toLocaleString('en-PK')}`
+  const total = k => rows.reduce((s, r) => s + (r[k] || 0), 0)
+  const title = !data ? '…' : period === 'day' ? data.from : `${data.from} – ${data.end}`
+  const csv = () => {
+    const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const text = [['User', 'Email', 'Role', ...PERF_COLS.map(c => c[1])], ...rows.map(r => [r.name, r.email, r.role, ...PERF_COLS.map(([k]) => r[k])])].map(l => l.map(cell).join(',')).join('\n')
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: `user-report-${period}-${data.from}.csv` })
+    a.click(); URL.revokeObjectURL(a.href)
+  }
   return <>
-    <div className="row between no-print" style={{ marginBottom: 16 }}>
-      <div className="row"><label className="muted">Performance date <input type="date" value={date} onChange={e => setDate(e.target.value)} /></label><input placeholder="Search users…" value={query} onChange={e => setQuery(e.target.value)} /></div>
-      <label className="row muted"><input type="checkbox" checked={activeOnly} onChange={e => setActiveOnly(e.target.checked)} /> Active only</label>
+    <div className="row between no-print" style={{ marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="seg">{PERIODS.map(([k, l]) => <button key={k} className={period === k ? 'on' : ''} onClick={() => setPeriod(k)}>{l}</button>)}</div>
+        {period === 'month'
+          ? <input type="month" value={date.slice(0, 7)} onChange={e => e.target.value && setDate(e.target.value + '-01')} aria-label="Month" />
+          : <input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)} aria-label={period === 'week' ? '7 days ending' : 'Date'} />}
+        <input placeholder="Search users…" value={query} onChange={e => setQuery(e.target.value)} />
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <label className="row muted"><input type="checkbox" checked={activeOnly} onChange={e => setActiveOnly(e.target.checked)} /> Active only</label>
+        <button className="ghost" onClick={csv} disabled={!rows.length}>Download CSV</button>
+        <button className="ghost" onClick={() => print()}>Print</button>
+      </div>
     </div>
     {error && <p className="error">{error}</p>}
+    {data && <div className="cols no-print" style={{ marginBottom: 16 }}>
+      {[['New leads', total('new_leads')], ['Calls', total('calls')], ['Visits', total('visits')], ['Bookings', total('bookings')], ['Sales', fmtMoney(total('sales'))], ['Overdue follow-ups', total('overdue')]].map(([l, v]) =>
+        <div key={l} className="card" style={{ padding: 14 }}><small className="muted">{l}</small><div style={{ fontSize: 22, fontWeight: 800 }}>{v}</div></div>)}
+    </div>}
     <div className="card scroll">
-      <h3>User performance · {date}</h3>
-      <p className="muted">Daily figures use the selected date. Total leads and conversion cover the user’s assigned leads in this workspace.</p>
+      <h3>User performance · {title}</h3>
+      <p className="muted">{period === 'day' ? 'Figures for the selected day.' : period === 'week' ? 'The 7 days ending on the selected date.' : 'The whole selected month.'} “Open now”, “Overdue follow-ups” and “All-time leads” are as of right now.</p>
       <table className="report">
-        <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Daily leads</th><th>Total leads</th><th>Open leads</th><th>Contacted</th><th>Calls today</th><th>Visits today</th><th>Bookings today</th><th>Sales today</th></tr></thead>
+        <thead><tr><th>User</th><th>Role</th><th>Last active</th>{PERF_COLS.map(c => <th key={c[0]}>{c[1]}</th>)}</tr></thead>
         <tbody>{rows.map(u => <tr key={u.id}>
-          <td><b>{u.name}</b><small className="muted"><br />{u.email}</small></td><td>{u.role}</td><td>{u.active ? <span className="ok">Active</span> : <span className="muted">Inactive</span>}</td>
-          <td><b>{u.daily_leads}</b></td><td>{u.total_leads}</td><td>{u.open_leads}</td><td>{u.contacted} ({u.conversion}%)</td><td>{u.daily_calls}</td><td>{u.daily_visits}</td><td>{u.daily_bookings}</td><td>{fmtMoney(u.daily_sales)}</td>
+          <td><b>{u.name}</b>{!u.active && <small className="muted"> (inactive)</small>}<small className="muted"><br />{u.email}</small></td><td>{u.role}</td>
+          <td><small>{u.last_activity_at ? fmt(u.last_activity_at) : '—'}</small></td>
+          {PERF_COLS.map(([k, , f]) => <td key={k} className={k === 'overdue' && u[k] ? 'error' : ''}>{f ? f(u[k], u) : u[k]}</td>)}
         </tr>)}
-        {data && !rows.length && <tr><td colSpan="11" className="muted">No users match.</td></tr>}
-      </tbody></table>
+        {data && !rows.length && <tr><td colSpan={PERF_COLS.length + 3} className="muted">No users match.</td></tr>}
+        </tbody>
+        {rows.length > 1 && <tfoot><tr><td colSpan="3"><b>Total</b></td>{PERF_COLS.map(([k, , f, sum]) => <td key={k}><b>{sum === false ? '' : k === 'contacted' ? total(k) : f ? f(total(k)) : total(k)}</b></td>)}</tr></tfoot>}
+      </table>
     </div>
+    <ReportEmails period={period} date={date} />
   </>
+}
+
+function ReportEmails({ period, date }) {
+  const [c, reload] = useApi('/users/performance/email')
+  const { run, error, busy } = useAction()
+  const [msg, setMsg] = useState('')
+  if (!c) return null
+  const toggle = (k, on) => run(async () => { await api('/users/performance/email', { method: 'PUT', body: { daily: c.daily, weekly: c.weekly, monthly: c.monthly, [k]: on } }); reload() })
+  const send = () => run(async () => { const r = await api('/users/performance/email', { body: { period, date } }); setMsg(`Sent to ${r.to.join(', ')}`) })
+  return (
+    <div className="card no-print">
+      <h3>Email reports to admins</h3>
+      <p className="muted">A per-user report is emailed to every admin{c.recipients.length ? ` (${c.recipients.join(', ')})` : ''} each morning.</p>
+      {[['daily', 'Daily: yesterday, every morning'], ['weekly', '7 days: every Monday'], ['monthly', 'Monthly: last month, on the 1st']].map(([k, l]) =>
+        <label key={k} className="row"><input type="checkbox" checked={!!c[k]} disabled={busy} onChange={e => toggle(k, e.target.checked)} /> {l}</label>)}
+      <p><button className="ghost" onClick={send} disabled={busy || !c.recipients.length}>Email this {PERIODS.find(p => p[0] === period)[1].toLowerCase()} report now</button></p>
+      {msg && <p className="muted">{msg}</p>}
+      {error && <p className="error">{error}</p>}
+    </div>
+  )
 }
 
 const HELP = {

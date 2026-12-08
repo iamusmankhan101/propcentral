@@ -972,6 +972,7 @@ app.get('/api/cron/tick', async (req, res) => {
   leaseTick()
   slaTick()
   reportTick()
+  await userReportTick()
   await social.tick()
   run('DELETE FROM rate_limits WHERE reset_at < ?', Date.now())
   run('DELETE FROM password_resets WHERE used_at IS NOT NULL OR expires_at < ?', Date.now())
@@ -1927,21 +1928,93 @@ app.get('/api/users', guard('manage_users'), (req, res) => {
   u.plan, u.trial_ends_at, u.paid_at, u.owner_id, u.modules,
   (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND ${OPEN}) open_leads FROM users u WHERE ${where} ORDER BY u.active DESC, u.name`, closedJson(), ...params))
 })
-app.get('/api/users/performance', guard('manage_users'), (req, res) => {
-  const date = isDate(req.query.date) ? req.query.date : today()
-  const [where, params] = accountUsersWhere(req.user)
+// Per-user performance for a day, the 7 days ending on a date, or a calendar month (Pakistan dates; `to` is exclusive)
+const perfRange = (period, date) => {
+  const d = isDate(date) ? date : today()
+  if (period === 'week') return { period, from: shiftDay(d, -6), to: shiftDay(d, 1) }
+  if (period === 'month') { const f = d.slice(0, 7) + '-01', n = new Date(Date.parse(f) + 32 * 864e5).toISOString().slice(0, 7) + '-01'; return { period, from: f, to: n } }
+  return { period: 'day', from: d, to: shiftDay(d, 1) }
+}
+function userPerf(where, params, { from, to }) {
+  let i = 0
+  const pk = col => `date(${col}, '+5 hours')>=@from AND date(${col}, '+5 hours')<@to`
   const rows = all(`SELECT u.id, u.name, u.email, u.role, u.active, u.team_id, u.branch_id,
-    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND date(l.assigned_at, '+5 hours')=?) daily_leads,
+    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND ${pk('l.assigned_at')}) new_leads,
+    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND ${pk('l.assigned_at')} AND l.first_contact_at IS NOT NULL) contacted,
+    (SELECT round(avg((julianday(l.first_contact_at)-julianday(l.assigned_at))*1440)) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND ${pk('l.assigned_at')} AND l.first_contact_at IS NOT NULL) avg_response_min,
+    (SELECT count(*) FROM activities a WHERE a.user_id=u.id AND a.type='call' AND ${pk('a.created_at')}) calls,
+    (SELECT count(*) FROM activities a WHERE a.user_id=u.id AND a.type NOT IN ('system','call') AND ${pk('a.created_at')}) other_activities,
+    (SELECT count(*) FROM visits v WHERE v.agent_id=u.id AND v.status='verified' AND ${pk('v.verified_at')}) visits,
+    (SELECT count(*) FROM allotments a WHERE a.agent_id=u.id AND a.status='active' AND a.sale_date>=@from AND a.sale_date<@to) bookings,
+    (SELECT COALESCE(sum(a.price),0) FROM allotments a WHERE a.agent_id=u.id AND a.status='active' AND a.sale_date>=@from AND a.sale_date<@to) sales,
+    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.status='Lost' AND ${pk('l.lost_at')}) lost,
     (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0) total_leads,
-    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.status NOT IN ('Booked','Lost','Junk')) open_leads,
-    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.first_contact_at IS NOT NULL) contacted,
-    (SELECT count(*) FROM activities a WHERE a.user_id=u.id AND a.type='call' AND date(a.created_at, '+5 hours')=?) daily_calls,
-    (SELECT count(*) FROM visits v WHERE v.agent_id=u.id AND v.status='verified' AND date(v.verified_at, '+5 hours')=?) daily_visits,
-    (SELECT count(*) FROM allotments a WHERE a.agent_id=u.id AND a.status='active' AND a.sale_date=?) daily_bookings,
-    (SELECT COALESCE(sum(a.price),0) FROM allotments a WHERE a.agent_id=u.id AND a.status='active' AND a.sale_date=?) daily_sales,
+    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.status NOT IN (SELECT value FROM json_each(@closed))) open_leads,
+    (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.next_action_at<@now AND l.status NOT IN (SELECT value FROM json_each(@closed))) overdue,
     (SELECT max(a.created_at) FROM activities a WHERE a.user_id=u.id AND a.type<>'system') last_activity_at
-    FROM users u WHERE ${where} ORDER BY u.active DESC, total_leads DESC, u.name`, date, date, date, date, date, ...params)
-  res.json({ date, rows: rows.map(r => ({ ...r, conversion: r.total_leads ? Math.round((r.contacted / r.total_leads) * 100) : 0 })) })
+    FROM users u WHERE ${where.replace(/\?/g, () => '@p' + i++)} ORDER BY u.active DESC, sales DESC, new_leads DESC, calls DESC, u.name`,
+    { from, to, now: now(), closed: closedJson(), ...Object.fromEntries(params.map((v, i) => ['p' + i, v])) })
+  return rows.map(r => ({ ...r, contact_rate: r.new_leads ? Math.round((r.contacted / r.new_leads) * 100) : 0 }))
+}
+app.get('/api/users/performance', guard('manage_users'), (req, res) => {
+  const range = perfRange(req.query.period, req.query.date), [where, params] = accountUsersWhere(req.user)
+  res.json({ ...range, end: shiftDay(range.to, -1), rows: userPerf(where, params, range) })
+})
+
+// ---- per-user report emails to each company's admins: daily (yesterday), 7 days (Mondays), monthly (on the 1st) ----
+const UR_DEFAULT = { daily: true, weekly: true, monthly: true }
+const urConf = co => ({ ...UR_DEFAULT, ...(S('user_reports:' + co) || {}) })
+const urAdmins = co => all(`SELECT email FROM users WHERE active=1 AND role='admin' AND email IS NOT NULL AND (id=? OR owner_id=?)`, co, co).map(u => u.email)
+function userReportHtml(co, range) {
+  const rows = userPerf("u.role!='platform' AND u.active=1 AND (u.id=? OR u.owner_id=?)", [co, co], range)
+  const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+  const rs = v => 'PKR ' + Math.round(v || 0).toLocaleString('en-PK')
+  const cols = [['User', r => `<b>${esc(r.name)}</b><br><span style="color:#888">${esc(r.role)}</span>`], ['New leads', r => r.new_leads], ['Contacted', r => `${r.contacted} (${r.contact_rate}%)`],
+    ['Avg response', r => r.avg_response_min == null ? '—' : r.avg_response_min + ' min'], ['Calls', r => r.calls], ['Other activities', r => r.other_activities], ['Visits', r => r.visits],
+    ['Bookings', r => r.bookings], ['Sales', r => rs(r.sales)], ['Lost', r => r.lost], ['Open now', r => r.open_leads], ['Overdue', r => r.overdue ? `<b style="color:#c00">${r.overdue}</b>` : 0]]
+  const td = 'padding:6px 8px;border-bottom:1px solid #eee;font-size:13px;text-align:left;vertical-align:top'
+  const sum = k => rows.reduce((s, r) => s + (r[k] || 0), 0)
+  const name = { day: 'Daily', week: '7-day', month: 'Monthly' }[range.period], end = shiftDay(range.to, -1)
+  const when = range.period === 'day' ? range.from : `${range.from} to ${end}`
+  const html = `<div style="font-family:Arial,sans-serif;max-width:900px"><h2 style="margin:0 0 4px">${name} user report</h2><p style="color:#666;margin:0 0 12px">${when}</p>
+<p style="margin:0 0 12px"><b>${sum('new_leads')}</b> new leads · <b>${sum('calls')}</b> calls · <b>${sum('visits')}</b> visits · <b>${sum('bookings')}</b> bookings · <b>${rs(sum('sales'))}</b> sales · <b>${sum('overdue')}</b> follow-ups overdue</p>
+<table style="border-collapse:collapse;width:100%"><tr>${cols.map(c => `<th style="${td};background:#f6f6f8">${c[0]}</th>`).join('')}</tr>
+${rows.map(r => `<tr>${cols.map(c => `<td style="${td}">${c[1](r)}</td>`).join('')}</tr>`).join('') || `<tr><td style="${td}" colspan="${cols.length}">No users</td></tr>`}</table></div>`
+  return { subject: `${name} user report · ${when}: ${sum('new_leads')} leads, ${sum('bookings')} bookings`, html }
+}
+async function sendUserReport(co, range) {
+  const to = urAdmins(co)
+  if (!to.length) return { ok: false, error: 'no admin email' }
+  const r = userReportHtml(co, range)
+  return sendEmail(to, r.subject, r.html)
+}
+// The latest finished period that is due: yesterday daily; the 7 days to yesterday on Mondays; last month on the 1st.
+async function userReportTick() {
+  const pk = new Date(Date.now() + 5 * 3600e3), t = today(), y = shiftDay(t, -1)
+  if (pk.getUTCHours() < 8) return
+  const due = [['daily', perfRange('day', y)], ...(pk.getUTCDay() === 1 ? [['weekly', perfRange('week', y)]] : []), ...(t.endsWith('-01') ? [['monthly', perfRange('month', y)]] : [])]
+  for (const { id: co } of all(`SELECT id FROM users WHERE owner_id IS NULL AND active=1 AND role!='platform'`)) {
+    const c = urConf(co)
+    for (const [kind, range] of due) {
+      const key = `user_reports_sent:${co}:${kind}`
+      if (!c[kind] || S(key) === range.from) continue
+      putSetting(key, range.from) // marked first: a failing mailbox must not be retried every minute
+      await sendUserReport(co, range).then(r => r.ok || console.error('[user report]', co, kind, r.error), e => console.error('[user report]', e))
+    }
+  }
+}
+app.get('/api/users/performance/email', guard('manage_users'), (req, res) => res.json({ ...urConf(coOf(req.user)), recipients: urAdmins(coOf(req.user)) }))
+app.put('/api/users/performance/email', guard('manage_users'), (req, res) => {
+  const v = Object.fromEntries(Object.keys(UR_DEFAULT).map(k => [k, req.body[k] === true]))
+  putSetting('user_reports:' + coOf(req.user), v)
+  log(req, 'user_report_settings', 'setting', null, v)
+  res.json(v)
+})
+app.post('/api/users/performance/email', guard('manage_users'), async (req, res) => {
+  const r = await sendUserReport(coOf(req.user), perfRange(req.body.period, req.body.date))
+  if (!r.ok) throw err(503, r.error === 'no admin email' ? 'No active admin has an email address' : 'The email could not be sent. Check the email settings and try again.')
+  log(req, 'send_user_report', 'report', null, { period: req.body.period })
+  res.json({ ok: true, to: urAdmins(coOf(req.user)) })
 })
 app.post('/api/users', guard('manage_users'), async (req, res) => {
   const f = pick(req.body, USER_FIELDS)
@@ -4241,6 +4314,7 @@ if (!serverless && isMain) {
   if (db) {
     setInterval(slaTick, 60e3)
     setInterval(reportTick, 60e3)
+    setInterval(() => userReportTick().catch(e => console.error('[user report]', e)), 60e3)
     setInterval(leaseTick, 60e3)
     setInterval(() => waTick(), 15e3) // customers' unanswered WhatsApp calls become missed calls
     leaseTick()
