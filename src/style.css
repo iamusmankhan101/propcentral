@@ -1518,3 +1518,10 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 @media (min-width: 901px) {
   .shell > nav { position: sticky; top: 0; align-self: flex-start; height: 100vh; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 }
+
+/* overflow is clipped, never scrolled, on the app frame: `hidden` would break the sticky sidebar, `clip` does not */
+.shell, main, .content { overflow-x: clip; }
+.shell { overflow: clip; }
+@media (min-width: 901px) {
+  .shell > nav { position: sticky; top: 0; height: 100vh; }
+}

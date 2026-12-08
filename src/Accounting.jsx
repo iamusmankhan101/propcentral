@@ -372,11 +372,96 @@ export function AccAccounts() {
         </table>
         <form className="row" onSubmit={add} style={{ marginTop: 12 }}>
           <input name="name" placeholder="e.g. Office cash, HBL current" required />
-          <Select name="kind" required blank={null} options={[['cash', 'Cash'], ['bank', 'Bank']]} />
+          <Select name="kind" required blank={null} options={[['cash', 'Cash'], ['bank', 'Bank'], ['petty', 'Petty cash']]} />
           <input name="opening_balance" type="number" placeholder="Opening balance" />
           <button disabled={busy}>Add account</button>
         </form>
         <p className="muted"><small>CRM money you import goes to your first Cash account for cash payments and your first Bank account for everything else.</small></p>
+      </div>
+    </section>
+  )
+}
+
+// Petty cash: a small float kept in the office. Top it up from cash/bank (a transfer), log each small spend (an expense from it).
+export function AccPetty() {
+  const [accounts, reload, error] = useApi('/acc/accounts')
+  const [meta] = useApi('/acc/meta')
+  const petty = (accounts || []).filter(a => a.kind === 'petty' && a.active)
+  const [sel, setSel] = useState('')
+  const box = petty.find(a => String(a.id) === sel) || petty[0]
+  const [d, reloadList] = useApi(box ? `/acc/entries?account=${box.id}&from=${monthStart()}&to=${todayStr()}` : null)
+  const { run, error: err2, busy } = useAction()
+  const [mode, setMode] = useState(null) // 'spend' | 'topup'
+  const done = () => { setMode(null); reload(); reloadList() }
+  const create = e => { const body = { ...formData(e), kind: 'petty' }; run(async () => { await api('/acc/accounts', { body }); reload() }) }
+  const save = e => {
+    const b = formData(e)
+    const body = mode === 'spend' ? { kind: 'expense', account_id: box.id, ...b } : { kind: 'transfer', to_account_id: box.id, ...b }
+    run(async () => { await api('/acc/entries', { body }); done() })
+  }
+  const voidIt = e => { const note = prompt('Reason for voiding this entry?'); if (note) run(async () => { await api(`/acc/entries/${e.id}/void`, { body: { note } }); done() }) }
+  if (error) return <p className="error">{error}</p>
+  if (!accounts) return <p className="muted pad">Loading…</p>
+  if (!box) return (
+    <form className="card grid" onSubmit={create}>
+      <h3 className="wide">Set up petty cash</h3>
+      <p className="muted wide">Keep a small cash float in the office for tea, fuel, photocopies and the like. Top it up from your main cash or bank, and log every small spend here.</p>
+      <label>Name<input name="name" defaultValue="Petty cash" required /></label>
+      <label>Cash in the box now (PKR)<input name="opening_balance" type="number" min="0" defaultValue="0" /></label>
+      {err2 && <p className="error wide">{err2}</p>}
+      <div className="wide row"><button disabled={busy}>Create petty cash</button></div>
+    </form>
+  )
+  const sources = (meta?.accounts || []).filter(a => a.id !== box.id).map(a => [a.id, `${a.name} (${rs(a.balance)})`])
+  const rows = d?.rows || []
+  const spent = rows.filter(e => !e.voided_at && e.kind === 'expense').reduce((s, e) => s + e.amount, 0)
+  const topped = rows.filter(e => !e.voided_at && e.kind === 'transfer' && e.to_account_id === box.id).reduce((s, e) => s + e.amount, 0)
+  return (
+    <section>
+      {petty.length > 1 && <Select value={String(box.id)} onChange={e => setSel(e.target.value)} options={petty.map(a => [a.id, a.name])} blank={null} />}
+      <div className="cards">
+        <div className="card"><small className="muted">{box.name} · in the box</small><h2 style={{ color: box.balance < 0 ? '#b42318' : undefined }}>{rs(box.balance)}</h2></div>
+        <div className="card"><small className="muted">Spent this month</small><h2 style={{ color: '#b42318' }}>{rs(spent)}</h2></div>
+        <div className="card"><small className="muted">Topped up this month</small><h2 style={{ color: '#147d52' }}>{rs(topped)}</h2></div>
+      </div>
+      <div className="row">
+        <button onClick={() => setMode(mode === 'spend' ? null : 'spend')}>− Record a spend</button>
+        <button className="ghost" onClick={() => setMode(mode === 'topup' ? null : 'topup')}>+ Top up</button>
+      </div>
+      {mode && (
+        <form className="card grid" onSubmit={save} key={mode}>
+          <h3 className="wide">{mode === 'spend' ? `Spend from ${box.name}` : `Top up ${box.name}`}</h3>
+          <label>Date<input type="date" name="date" defaultValue={todayStr()} max={todayStr()} required /></label>
+          <label>Amount (PKR)<input type="number" min="1" name="amount" required autoFocus /></label>
+          {mode === 'spend'
+            ? <><label>Category<Select name="category" required options={(meta?.expense || []).map(c => [c, c])} /></label><label>Paid to<input name="party" placeholder="e.g. Tea stall, fuel station" /></label></>
+            : <label>From account<Select name="account_id" required options={sources} /></label>}
+          <label className="wide">Note<input name="note" placeholder={mode === 'spend' ? 'What it was for' : ''} /></label>
+          {err2 && <p className="error wide">{err2}</p>}
+          <div className="wide row"><button disabled={busy}>Save</button><button type="button" className="ghost" onClick={() => setMode(null)}>Cancel</button></div>
+        </form>
+      )}
+      <div className="card scroll">
+        <h3>This month</h3>
+        <table>
+          <thead><tr><th>Date</th><th>Details</th><th>In</th><th>Out</th><th></th></tr></thead>
+          <tbody>
+            {rows.map(e => {
+              const inn = e.kind === 'transfer' && e.to_account_id === box.id
+              return (
+                <tr key={e.id} className={e.voided_at ? 'muted voided' : ''} style={e.voided_at ? { textDecoration: 'line-through' } : null}>
+                  <td className="nowrap">{e.date}</td>
+                  <td><b>{inn ? `Top up from ${e.account_name}` : e.kind === 'transfer' ? `Moved to ${e.to_account_name}` : e.category}</b>{e.party && ` · ${e.party}`}<small className="muted">{e.note && <><br />{e.note}</>}</small></td>
+                  <td className="nowrap" style={{ color: '#147d52' }}>{inn ? rs(e.amount) : ''}</td>
+                  <td className="nowrap" style={{ color: '#b42318' }}>{inn ? '' : rs(e.amount)}</td>
+                  <td>{!e.voided_at && <button className="ghost" onClick={() => voidIt(e)}>Void</button>}</td>
+                </tr>
+              )
+            })}
+            {d && rows.length === 0 && <tr><td colSpan="5" className="muted">Nothing this month yet.</td></tr>}
+          </tbody>
+        </table>
+        <p className="muted"><small>Spends count as company expenses in Expenses and Net profit. Top-ups only move money between your own accounts, so they are not income or expense.</small></p>
       </div>
     </section>
   )

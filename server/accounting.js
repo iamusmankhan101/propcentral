@@ -19,7 +19,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS acc_entries_source ON acc_entries(company_id, 
 export const INCOME_CATS = ['Sales receipts', 'Rent income', 'Transfer fees', 'Commission income', 'Security deposits', 'Other income']
 export const EXPENSE_CATS = ['Salaries', 'Commissions', 'Rent', 'Utilities', 'Marketing & ads', 'Office & supplies', 'Travel', 'Maintenance', 'Legal & fees', 'Taxes', 'Refunds', 'Other expense']
 const KINDS = ['income', 'expense', 'transfer']
-const ACC_KINDS = ['cash', 'bank']
+const ACC_KINDS = ['cash', 'bank', 'petty'] // petty: the small office float, topped up from cash/bank and spent on small expenses
 const METHOD_KIND = m => (/cash/i.test(m || '') ? 'cash' : 'bank')
 
 const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '')
@@ -68,7 +68,7 @@ export default function registerAccounting({ app, one, all, run, tx, err, log, c
   app.post('/api/acc/accounts', acc, (req, res) => {
     const b = req.body || {}, name = String(b.name || '').trim()
     if (!name) throw err(400, 'Name is required')
-    if (!ACC_KINDS.includes(b.kind)) throw err(400, 'Pick cash or bank')
+    if (!ACC_KINDS.includes(b.kind)) throw err(400, 'Pick cash, bank or petty cash')
     const id = run('INSERT INTO acc_accounts(company_id,name,kind,opening_balance,created_at) VALUES(?,?,?,?,?)', co(req.user), name, b.kind, Math.round(+b.opening_balance || 0), now()).lastInsertRowid
     log(req, 'create', 'acc_account', id, { name })
     res.json({ id })

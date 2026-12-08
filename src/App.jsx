@@ -15,7 +15,7 @@ import Campaigns from './Campaigns.jsx'
 import Social from './Social.jsx'
 import Properties, { PropertyPage, RentReceipt } from './Properties.jsx'
 import { Employees, CheckIn, Attendance, Leave, Payroll, PayrollRun, Payslip } from './Hr.jsx'
-import { AccOverview, AccIncome, AccExpenses, AccProfit, AccLedger, AccBills, AccAccounts } from './Accounting.jsx'
+import { AccOverview, AccPetty, AccIncome, AccExpenses, AccProfit, AccLedger, AccBills, AccAccounts } from './Accounting.jsx'
 import { WaInbox, IncomingCalls } from './WhatsApp.jsx'
 import { SharePage, CallOverlay } from './Shares.jsx'
 import BookingForm from './BookingForm.jsx'
@@ -450,8 +450,8 @@ const HR_NAV = [['/hr/employees', 'Employees', 'cap', 'hr', 'more'], ['/hr/atten
 const WA_NAV = ['/whatsapp', 'WhatsApp', 'inbox', null, 'more']
 
 // Accounting add-on: module switched on for the company and the role holds `accounting`.
-const ACC_NAV = [['/accounting', 'Accounting', 'wallet', 'accounting', 'more'], ['/accounting/income', 'Income', 'download', 'accounting', 'more'], ['/accounting/expenses', 'Expenses', 'send', 'accounting', 'more'], ['/accounting/profit', 'Net profit', 'percent', 'accounting', 'more'], ['/accounting/ledger', 'Ledger', 'receipt', 'accounting', 'more'],
-  ['/accounting/bills', 'Bills', 'inbox', 'accounting', 'more'], ['/accounting/accounts', 'Bank & cash', 'key', 'accounting', 'more']]
+const ACC_NAV = [['/accounting', 'Accounting', 'wallet', 'accounting', 'more'], ['/accounting/income', 'Income', 'download', 'accounting', 'more'], ['/accounting/expenses', 'Expenses', 'send', 'accounting', 'more'], ['/accounting/profit', 'Net profit', 'percent', 'accounting', 'more'], ['/accounting/ledger', 'Ledger', 'book', 'accounting', 'more'],
+  ['/accounting/petty', 'Petty cash', 'wallet', 'accounting', 'more'], ['/accounting/bills', 'Bills', 'inbox', 'accounting', 'more'], ['/accounting/accounts', 'Bank & cash', 'key', 'accounting', 'more']]
 
 // The platform owner manages sign-ups only, so their whole app is the Users page
 const PLATFORM_NAV = [['/users', 'Accounts', 'users', null, 'all']]
@@ -631,7 +631,7 @@ export default function App() {
         ...(meta.wa?.connected ? { '/whatsapp': <WaInbox /> } : {}),
         ...((meta.me.modules || []).includes('hr') ? { '/checkin': <CheckIn query={query} /> } : {}),
         ...(hrOn ? { '/hr/employees': <Employees />, '/hr/attendance': <Attendance />, '/hr/leave': <Leave />, '/hr/payroll': <Payroll /> } : {}),
-        ...(accOn ? { '/accounting': <AccOverview />, '/accounting/income': <AccIncome />, '/accounting/expenses': <AccExpenses />, '/accounting/profit': <AccProfit />, '/accounting/ledger': <AccLedger />, '/accounting/bills': <AccBills />, '/accounting/accounts': <AccAccounts /> } : {}),
+        ...(accOn ? { '/accounting': <AccOverview />, '/accounting/income': <AccIncome />, '/accounting/expenses': <AccExpenses />, '/accounting/profit': <AccProfit />, '/accounting/ledger': <AccLedger />, '/accounting/petty': <AccPetty />, '/accounting/bills': <AccBills />, '/accounting/accounts': <AccAccounts /> } : {}),
       }[path]
     ?? <p>Not found</p>
   const title = isPlatform ? 'Accounts' : payrollRunId || payslipId ? 'Payroll' : leadId ? 'Lead' : projectId ? 'Projects' : allotmentId ? 'Allotment' : ledgerId ? 'Ledger' : receiptId ? 'Receipt' : formId ? 'Booking form' : propertyId ? 'Properties' : rentReceiptId ? 'Rent receipt' : nav.find(n => n[0] === path)?.[1] ?? ''
