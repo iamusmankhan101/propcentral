@@ -20,6 +20,8 @@ export function Users() {
   const [tab, setTab] = useState('directory')
   const teams = m.teams.map(t => [t.id, t.name]), branches = m.branches.map(b => [b.id, b.name])
   const isPlatform = m.me.role === 'platform'
+  const activeUsers = users?.filter(u => u.active).length ?? 0
+  const pendingUsers = users?.filter(u => !u.active).length ?? 0
   const done = text => { setMsg(text); reload(); m.reloadMeta() }
 
   const [showCreate, setShowCreate] = useState(false)
@@ -78,9 +80,20 @@ export function Users() {
   const addOrg = (path, body) => run(async () => { await api(path, { body }); done('Added') })
 
   return (
-    <section>
-      <h2>{m.me.role === 'platform' ? 'Accounts' : 'Users'}</h2>
-      <p className="muted">Invite people with a role, team and branch. Their role controls the permissions shown below; fine-tune role permissions in Settings › Roles & permissions. Only users in this workspace are shown.</p>
+    <section className="users-page">
+      <div className="users-hero">
+        <div>
+          <span className="eyebrow">WORKSPACE / ACCESS</span>
+          <h1>{isPlatform ? 'Company accounts' : 'Team & access'}</h1>
+          <p className="muted">Manage people, roles, and workspace permissions from one place.</p>
+        </div>
+        <button className="users-hero-cta" onClick={() => { setShowCreate(true); setMsg(''); setResetLink(''); setInviteDetails(null) }}><Icon name="users" size={16} /> {isPlatform ? 'Create workspace' : 'Invite user'}</button>
+      </div>
+      <div className="users-stats">
+        <div><small>Total users</small><strong>{users?.length ?? '—'}</strong><span>In this workspace</span></div>
+        <div><small>Active now</small><strong>{users ? activeUsers : '—'}</strong><span>Can sign in</span></div>
+        <div><small>Needs attention</small><strong>{users ? pendingUsers : '—'}</strong><span>Inactive accounts</span></div>
+      </div>
       {!isPlatform && <div className="seg no-print" style={{ marginBottom: 16 }}>
         <button className={tab === 'directory' ? 'on' : ''} onClick={() => setTab('directory')}>User directory</button>
         <button className={tab === 'performance' ? 'on' : ''} onClick={() => setTab('performance')}>Performance</button>
@@ -97,7 +110,7 @@ export function Users() {
         <div className="invite-link-row"><input readOnly value={resetLink} onFocus={e => e.target.select()} aria-label="Invitation link" /><button onClick={() => { navigator.clipboard?.writeText(resetLink); setMsg('Invitation link copied') }}><Icon name="import" size={15} /> Copy link</button></div>
         <div className="invite-result-foot"><span><Icon name="clock" size={14} /> Expires in 30 minutes · one-time use</span><button className="ghost" onClick={() => window.open(resetLink, '_blank', 'noopener,noreferrer')}>Preview link</button></div>
       </div>}
-      <div className="card scroll">
+      <div className="card scroll users-table-card">
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Team</th><th>Branch</th><th>Plan</th>{isPlatform && <th>Modules</th>}<th>Open leads</th><th>Max open</th><th title="The agent's extension on your phone exchange, so recorded calls reach the right person (Settings › Phone calls)">Ext</th><th title="Empty = default from Settings › commission">Commission %</th><th>Available</th><th></th></tr></thead>
           <tbody>{users?.map(u => (
@@ -158,13 +171,7 @@ export function Users() {
           </div>
           <aside className="invite-create-aside"><div className="invite-aside-icon"><Icon name="send" size={20} /></div><strong>What happens next?</strong><ol><li>The account is added to your workspace.</li><li>They receive an invitation email, if configured.</li><li>They set their password and sign in.</li></ol><div className="invite-note"><Icon name="users" size={15} /><span>Permissions follow the selected role. You can adjust team, branch, and role later.</span></div></aside>
         </form>
-      ) : (
-        <div style={{marginBottom:'16px'}}>
-          <button onClick={() => { setShowCreate(true); setMsg(''); setResetLink(''); setInviteDetails(null) }}>
-            <Icon name="users" size={15} /> {isPlatform ? 'Create new company workspace' : 'Create account'}
-          </button>
-        </div>
-      )}
+      ) : null}
 
       <div className="cols">
         <form className="card" onSubmit={e => { const b = formData(e); e.target.reset(); addOrg('/branches', b) }}>
