@@ -251,9 +251,9 @@ function LogoIntro() {
 
 const isStandalonePwa = () => typeof window !== 'undefined' && (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true)
 
-function PwaSplash() {
+function PwaSplash({ exiting = false }) {
   return (
-    <div className="pwa-splash" role="status" aria-label="Loading Estate Centric">
+    <div className={'pwa-splash' + (exiting ? ' exiting' : '')} role="status" aria-label="Loading Estate Centric">
       <span className="pwa-splash-ring" />
       <span className="pwa-splash-tile"><img src={markImg} alt="Estate Centric" /></span>
       <b>Estate Centric</b>
@@ -487,7 +487,7 @@ function MoreMenu({ items, path, home }) {
 
 export default function App() {
   const [route, setRoute] = useState(location.hash.slice(1) || '/')
-  const [showPwaSplash, setShowPwaSplash] = useState(isStandalonePwa)
+  const [pwaSplashPhase, setPwaSplashPhase] = useState(() => isStandalonePwa() ? 'show' : 'done')
   const searchInput = useRef()
   const [meta, reloadMeta, metaError] = useApi('/meta')
   const [signedOut, setSignedOut] = useState(false)
@@ -500,10 +500,11 @@ export default function App() {
   const isPlatform = meta?.me?.role === 'platform'
 
   useEffect(() => {
-    if (!showPwaSplash) return undefined
-    const timer = setTimeout(() => setShowPwaSplash(false), 1100)
-    return () => clearTimeout(timer)
-  }, [showPwaSplash])
+    if (pwaSplashPhase !== 'show') return undefined
+    const exitTimer = setTimeout(() => setPwaSplashPhase('exit'), 5200)
+    const doneTimer = setTimeout(() => setPwaSplashPhase('done'), 5850)
+    return () => { clearTimeout(exitTimer); clearTimeout(doneTimer) }
+  }, [pwaSplashPhase])
 
   useEffect(() => {
     const f = () => setRoute(location.hash.slice(1) || '/')
@@ -534,7 +535,7 @@ export default function App() {
     if (!special && (route.split('?')[0] || '/') !== '/users') go('/users')
   }, [isPlatform, route])
 
-  if (showPwaSplash) return <PwaSplash />
+  if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
   const resetToken = route.match(/^\/reset(?:\?token=([a-f0-9]{64}))?$/)?.[1]
   if (route.startsWith('/reset')) return <ResetPassword token={resetToken || ''} key={route} />
   const verifyToken = route.startsWith('/verify-email') ? new URLSearchParams(route.split('?')[1] || '').get('token') : null
@@ -625,7 +626,7 @@ export default function App() {
 
   return (
     <Meta.Provider value={{ ...meta, can: p => meta.perms.includes(p), reloadMeta }}>
-      <div className="shell">
+      <div className={'shell' + (isStandalonePwa() ? ' pwa-content-reveal' : '')}>
         <LogoIntro />
         <nav>
           <a className="logo" href={'#' + homePath} aria-label="Estate Centric home"><img src={markImg} alt="" /><span className="brand"><b>Estate Centric</b><small>Real estate CRM</small></span></a>

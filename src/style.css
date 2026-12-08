@@ -38,13 +38,17 @@ nav { width: 236px; flex-shrink: 0; background: var(--rail); border-right: 1px s
 .logo-intro .tile { width: 104px; height: 104px; padding: 18px; background: #fff; border-radius: 28px; display: grid; place-items: center; box-shadow: 0 18px 50px rgba(242, 92, 0, .22); animation: logo-pop .75s cubic-bezier(.2, .9, .2, 1.15) both; }
 .logo-intro .tile img { width: 100%; height: 100%; object-fit: contain; }
 .logo-intro .ring { position: absolute; width: 104px; height: 104px; border-radius: 28px; border: 2px solid rgba(242, 92, 0, .45); animation: logo-ring .9s ease-out .15s both; }
-.pwa-splash { position: fixed; inset: 0; z-index: 200; display: grid; place-content: center; justify-items: center; gap: 4px; background: #171719; color: #fff; animation: pwa-splash-in .3s ease-out both; }
-.pwa-splash-tile { width: 112px; height: 112px; padding: 20px; display: grid; place-items: center; border-radius: 30px; background: #fff; box-shadow: 0 18px 50px rgba(242, 92, 0, .3); animation: logo-pop .75s cubic-bezier(.2, .9, .2, 1.15) both; }
+.pwa-splash { position: fixed; inset: 0; z-index: 200; display: grid; place-content: center; justify-items: center; gap: 4px; background: #fff; color: #16171a; animation: pwa-splash-in .3s ease-out both; transition: opacity .65s ease, transform .65s cubic-bezier(.2,.8,.2,1); }
+.pwa-splash.exiting { opacity: 0; transform: translateY(-18px); pointer-events: none; }
+.pwa-splash-tile { width: 112px; height: 112px; padding: 20px; display: grid; place-items: center; border-radius: 30px; background: #fff; box-shadow: 0 18px 50px rgba(242, 92, 0, .22); animation: pwa-logo-fade 2.4s ease-in-out infinite; }
 .pwa-splash-tile img { width: 100%; height: 100%; object-fit: contain; }
-.pwa-splash-ring { position: absolute; width: 112px; height: 112px; border: 2px solid rgba(242, 92, 0, .65); border-radius: 30px; animation: logo-ring .9s ease-out .15s both; }
+.pwa-splash-ring { position: absolute; width: 112px; height: 112px; border: 2px solid rgba(242, 92, 0, .42); border-radius: 30px; animation: logo-ring 2.4s ease-out infinite; }
 .pwa-splash b { margin-top: 20px; font-size: 20px; letter-spacing: -.02em; }
-.pwa-splash small { color: #b5b1b5; font-size: 12px; }
+.pwa-splash small { color: #7a7d84; font-size: 12px; }
+.pwa-content-reveal { animation: app-rise .7s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes pwa-splash-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pwa-logo-fade { 0%, 100% { opacity: .45; transform: scale(.96); } 50% { opacity: 1; transform: scale(1); } }
+@keyframes app-rise { from { opacity: 0; transform: translateY(42px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes logo-pop { 0% { opacity: 0; transform: scale(.45) rotate(-12deg); } 60% { opacity: 1; transform: scale(1.08) rotate(3deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
 @keyframes logo-ring { 0% { opacity: .8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.9); } }
 @keyframes logo-intro-out { to { opacity: 0; visibility: hidden; } }
