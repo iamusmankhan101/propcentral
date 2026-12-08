@@ -9,6 +9,11 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); overflow-x: clip; width: 100%; -webkit-text-size-adjust: 100%; }
 a { color: inherit; }
+.toast { position: fixed; top: 82px; right: 28px; z-index: 80; display: flex; align-items: center; gap: 10px; width: min(440px, calc(100vw - 32px)); padding: 13px 14px; border: 1px solid rgba(20,163,91,.25); border-radius: 14px; background: #f7fff9; color: #176b3e; box-shadow: 0 16px 36px rgba(22,35,27,.16); animation: toast-in .22s ease-out both; font-size: 13px; font-weight: 700; }
+.toast-icon { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; background: var(--up); color: #fff; }
+.toast-close { margin-left: auto; padding: 4px 7px; border: 0; background: transparent; color: #5b8d70; font-size: 14px; }
+.toast-close:hover { background: rgba(20,163,91,.1); color: #176b3e; filter: none; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
 h2 { margin: 0 0 14px; font-size: 18px; font-weight: 800; }
 h3 { margin: 0 0 14px; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
@@ -592,6 +597,7 @@ details[open] summary { margin-bottom: 10px; }
   .invite-link-row { flex-direction: column; }
   .invite-link-row button { width: 100%; justify-content: center; }
   .invite-result-foot { align-items: flex-start; flex-direction: column; }
+  .toast { top: 70px; right: 16px; }
   .users-hero { align-items: stretch; flex-direction: column; gap: 14px; }
   .users-hero h1 { font-size: 28px; }
   .users-hero-cta { justify-content: center; width: 100%; }

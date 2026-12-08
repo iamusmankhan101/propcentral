@@ -1278,13 +1278,10 @@ app.post('/api/users/:id/invite', guard('manage_users'), async (req, res) => {
   const u = userInAccount(req.params.id, req.user)
   if (u && !u.active) throw err(400, 'Activate this user before sending an invite')
   if (!u) throw err(404, 'User not found')
-  const token = issueReset(u.id)
-  const siteUrl = process.env.SITE_URL || process.env.APP_URL || `${req.protocol}://${req.get('host')}`
-  const inviteUrl = `${siteUrl.replace(/\/$/, '')}/#/reset?token=${token}`
-  const sent = await sendEmail(u.email, 'You are invited to Estate Centric', `<p>You have been invited to join Estate Centric.</p><p><a href="${inviteUrl}">Set your password and join</a></p><p>This invitation expires in 30 minutes and can only be used once.</p>`)
+  const invitation = await createUserInvite(u, req)
   notify(u.id, 'Your Estate Centric invitation is ready. Check your email or ask an admin for the setup link.', null)
-  log(req, 'invite', 'user', u.id, { email_sent: !!sent?.ok })
-  res.json({ invite_url: inviteUrl, email_sent: !!sent?.ok, expires_at: new Date(Date.now() + RESET_TTL_MS).toISOString() })
+  log(req, 'invite', 'user', u.id, { email_sent: invitation.email_sent })
+  res.json(invitation)
 })
 
 app.get('/api/meta', (req, res) => {
@@ -1762,6 +1759,14 @@ const userInAccount = (id, actor) => {
     : one("SELECT * FROM users WHERE id=? AND role!='platform' AND (id=? OR owner_id=?)", +id, root, root)
 }
 const accountUsersWhere = actor => actor.role === 'platform' ? ["u.role!='platform'", []] : ["u.role!='platform' AND (u.id=? OR u.owner_id=?)", [actor.owner_id ?? actor.id, actor.owner_id ?? actor.id]]
+const createUserInvite = async (user, req) => {
+  const token = issueReset(user.id)
+  const siteUrl = process.env.SITE_URL || process.env.APP_URL || `${req.protocol}://${req.get('host')}`
+  const inviteUrl = `${siteUrl.replace(/\/$/, '')}/#/reset?token=${token}`
+  const safeName = String(user.name || 'there').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const sent = await sendEmail(user.email, 'You are invited to Estate Centric', `<div style="font-family:Arial,sans-serif;max-width:520px;padding:24px;border:1px solid #eee;border-radius:12px"><h2 style="margin:0 0 12px;color:#171717">You’re invited to Estate Centric</h2><p style="color:#555;line-height:1.6">Hi ${safeName}, an administrator added you to their Estate Centric workspace.</p><p style="margin:24px 0"><a href="${inviteUrl}" style="display:inline-block;padding:12px 22px;background:#f25c00;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">Set your password</a></p><p style="color:#888;font-size:12px">This secure invitation expires in 30 minutes and can only be used once.</p></div>`)
+  return { invite_url: inviteUrl, email_sent: !!sent?.ok, expires_at: new Date(Date.now() + RESET_TTL_MS).toISOString(), email_error: sent?.ok ? null : sent?.error || 'Email service could not deliver the invitation' }
+}
 app.get('/api/users', guard('manage_users'), (req, res) => {
   const [where, params] = accountUsersWhere(req.user)
   res.json(all(`SELECT u.id, ${USER_FIELDS.map(f => 'u.' + f)}, u.active, u.totp_on,
@@ -1784,7 +1789,7 @@ app.get('/api/users/performance', guard('manage_users'), (req, res) => {
     FROM users u WHERE ${where} ORDER BY u.active DESC, total_leads DESC, u.name`, date, date, date, date, date, ...params)
   res.json({ date, rows: rows.map(r => ({ ...r, conversion: r.total_leads ? Math.round((r.contacted / r.total_leads) * 100) : 0 })) })
 })
-app.post('/api/users', guard('manage_users'), (req, res) => {
+app.post('/api/users', guard('manage_users'), async (req, res) => {
   const f = pick(req.body, USER_FIELDS)
   f.name = typeof f.name === 'string' ? f.name.trim() : f.name
   f.email = typeof f.email === 'string' ? f.email.trim().toLowerCase() : f.email
@@ -1816,7 +1821,10 @@ app.post('/api/users', guard('manage_users'), (req, res) => {
   const id = run(`INSERT INTO users(${cols}) VALUES(${cols.map(() => '?')})`, ...Object.values(f), hash(setupPass), owner, now(),
     ...(plan ? [plan.id, trialEndsAt()] : [])).lastInsertRowid
   log(req, 'create', 'user', id, { ...f, plan: plan?.id })
-  res.json({ id })
+  const invitation = await createUserInvite({ id, name: f.name, email: f.email }, req)
+  notify(id, 'Your Estate Centric invitation is ready. Check your email or ask an admin for the setup link.', null)
+  log(req, 'invite', 'user', id, { email_sent: invitation.email_sent })
+  res.json({ id, ...invitation })
 })
 app.patch('/api/users/:id', guard('manage_users'), (req, res) => {
   const target = userInAccount(req.params.id, req.user)

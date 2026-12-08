@@ -27,6 +27,8 @@ Put these in a `.env` file in the project folder (loaded automatically, never co
 | `CRON_SECRET` | Bearer secret for `/api/cron/tick` (SLA, lease and weekly-report jobs) |
 | `FB_VERIFY_TOKEN`, `FB_APP_SECRET`, `FB_PAGE_TOKEN` | Optional fallback. Normally an admin connects Facebook in **Settings › Facebook** (paste app secret + Graph API Explorer token; the CRM makes a permanent Page token, registers the webhook at `/api/webhooks/facebook` and subscribes the Page) |
 | `INBOUND_API_KEY` | `POST /api/inbound` with header `x-api-key`. For website forms, Zapier, portal email parsers and telephony |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Sends user invitations, sign-up verification, password reset and 2FA emails through Resend. `EMAIL_FROM` must be a verified sender/domain in Resend |
+| `SITE_URL` | Public HTTPS URL used in invitation, verification, password-reset and tracking links (for example `https://app.estatecentric.com`) |
 | `GROQ_API_KEY` | Enables the **Assistant** chat (the bubble in the bottom-right corner). `POST /api/assistant` asks Groq and lets it call read-only, row-scoped queries over leads, agents and commissions. Get a key at console.groq.com; without it the assistant answers 503 and the rest of the CRM is unaffected |
 | `GROQ_MODEL` | Optional model override for the assistant (default `openai/gpt-oss-120b`) |
 | `TRIAL_DAYS` | Free-trial length in days, default `7`. `TRIAL_DAYS=0` locks every new sign-up immediately — used by the tests, handy for a demo |

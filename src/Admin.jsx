@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt } from './api.js'
 import { Select, When } from './Leads.jsx'
 import { PLANS, MODULES, parseModules, limitLine } from '../shared/plans.js'
@@ -16,6 +16,11 @@ export function Users() {
   const [msg, setMsg] = useState('')
   const [resetLink, setResetLink] = useState('')
   const [inviteDetails, setInviteDetails] = useState(null)
+  useEffect(() => {
+    if (!msg) return undefined
+    const timer = setTimeout(() => setMsg(''), 6000)
+    return () => clearTimeout(timer)
+  }, [msg])
   const [expanded, setExpanded] = useState(null)
   const [tab, setTab] = useState('directory')
   const teams = m.teams.map(t => [t.id, t.name]), branches = m.branches.map(b => [b.id, b.name])
@@ -25,29 +30,38 @@ export function Users() {
   const done = text => { setMsg(text); reload(); m.reloadMeta() }
 
   const [showCreate, setShowCreate] = useState(false)
+  const focusCreateField = (form, message = '') => {
+    const field = /email/i.test(message) ? 'email' : /phone/i.test(message) ? 'phone' : /role/i.test(message) ? 'role' : /name/i.test(message) ? 'name' : null
+    const target = (field && form.elements[field]) || form.querySelector(':invalid')
+    if (!target) return
+    target.focus()
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
   const create = e => {
-    const form = e.target
+    const form = e.currentTarget
+    if (!form.reportValidity()) {
+      focusCreateField(form)
+      return
+    }
     const body = formData(e)
     run(async () => {
-      if (isPlatform) {
-        const r = await api('/platform/accounts', { body })
-        setResetLink(location.origin + '/#/reset?token=' + r.token)
-        setMsg(`Company workspace account for ${body.name} created! Share the setup link below — it expires in 30 minutes.`)
-      } else {
-        // If admin left password blank, generate a random one — they'll use the reset link to set their own
-        if (!body.password) body.password = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + 'Aa1!'
-        const { id } = await api('/users', { body })
-        try {
-          const r = await api(`/users/${id}/invite`, { body: {} })
+      try {
+        if (isPlatform) {
+          const r = await api('/platform/accounts', { body })
+          setResetLink(location.origin + '/#/reset?token=' + r.token)
+          setMsg(`Company workspace account for ${body.name} created! Share the setup link below — it expires in 30 minutes.`)
+        } else {
+          if (!body.password) body.password = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + 'Aa1!'
+          const r = await api('/users', { body })
           setResetLink(r.invite_url)
           setInviteDetails({ name: body.name, email: body.email, emailSent: r.email_sent, expiresAt: r.expires_at })
           setMsg(`${body.name} added. ${r.email_sent ? 'An invitation was emailed.' : 'Email is not configured, so share the link below.'}`)
-        } catch (inviteError) {
-          setMsg(`${body.name} was added, but the invitation link could not be generated. Use Invite link in the user row to retry.`)
-          setError(inviteError.message)
         }
+        form.reset(); setShowCreate(false); reload(); m.reloadMeta()
+      } catch (createError) {
+        focusCreateField(form, createError.message)
+        throw createError
       }
-      form.reset(); setShowCreate(false); reload(); m.reloadMeta()
     })
   }
   const patch = (u, body) => run(async () => { await api('/users/' + u.id, { method: 'PATCH', body }); done('Saved') })
@@ -99,7 +113,7 @@ export function Users() {
         <button className={tab === 'performance' ? 'on' : ''} onClick={() => setTab('performance')}>Performance</button>
       </div>}
       {tab === 'performance' && !isPlatform ? <UserPerformance /> : <>
-      {msg && <p className="ok">{msg}</p>}
+      {msg && <div className="toast toast-success" role="status" aria-live="polite"><span className="toast-icon"><Icon name="check" size={16} /></span><span>{msg}</span><button className="toast-close" onClick={() => setMsg('')} aria-label="Dismiss message">✕</button></div>}
       {error && <p className="error" onClick={() => setError('')}>{error}</p>}
       {resetLink && <div className="card invite-result">
         <div className="invite-result-head">
