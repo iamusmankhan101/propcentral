@@ -510,7 +510,14 @@ function audit(userId, action, entity, entityId, data, ip) {
 
 // SMS is still a local gateway hook; Web Push is delivered to installed PWA subscriptions.
 const sendSms = (phone, text) => phone && console.log(`[SMS -> ${phone}] ${text}`)
-async function sendPush(userId, text, leadId, extra = {}) {
+// Serverless freezes once the response ends, so api/[...path].js waits on these before ending it.
+export const pendingPushes = new Set()
+function sendPush(...a) {
+  const p = sendPushNow(...a).finally(() => pendingPushes.delete(p))
+  pendingPushes.add(p)
+  return p
+}
+async function sendPushNow(userId, text, leadId, extra = {}) {
   if (!pushPublicKey || !pushPrivateKey) return
   const rows = all('SELECT endpoint, subscription FROM push_subscriptions WHERE user_id=?', userId)
   await Promise.all(rows.map(async row => {
