@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 let actAs = null
 export const setActAs = id => { actAs = id || null }
 export async function api(path, { method, body } = {}) {
+  // offline: fail quietly instead of firing requests the browser can only reject (background polls retry later)
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw Object.assign(new Error('You are offline. Check your internet connection.'), { status: 0, offline: true })
   const r = await fetch('/api' + path, {
     method: method || (body ? 'POST' : 'GET'),
     // The session is an HttpOnly cookie the browser sends by itself; the header proves the request came from this app

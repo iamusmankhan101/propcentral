@@ -582,12 +582,60 @@ function Facebook() {
 }
 
 // Website forms, Zapier, portal parsers: one key, sent as the x-api-key header to POST /api/inbound
+function FormUrl() {
+  const [f, reload, ferr] = useApi('/integrations/form')
+  const { run, error, busy } = useAction()
+  const [copied, setCopied] = useState('')
+  if (ferr) return <p className="error">{ferr}</p>
+  if (!f) return <p className="muted">Loading…</p>
+  const copy = (text, what) => navigator.clipboard.writeText(text).then(() => setCopied(what))
+  const rotate = () => confirm('Make a new form link? Forms using the old link stop sending leads until you update them.') &&
+    run(async () => { await api('/integrations/form/rotate', { body: {} }); reload() })
+  const html = `<form action="${f.url}" method="POST">
+  <input name="name" placeholder="Your name" required>
+  <input name="phone" type="tel" placeholder="Phone" required>
+  <input name="email" type="email" placeholder="Email">
+  <textarea name="message" placeholder="Message"></textarea>
+  <input name="_gotcha" style="display:none" tabindex="-1" autocomplete="off">
+  <button>Send</button>
+</form>`
+  return (
+    <>
+      <div className="card">
+        <h3>Your form link</h3>
+        <p className="muted">Any website form (WordPress or a custom site) can send leads to this link. Each lead goes straight into your CRM and is assigned to an agent, who gets an alert. {f.leads_30d} website leads in the last 30 days.</p>
+        <p className="row"><code style={{ wordBreak: 'break-all' }}>{f.url}</code><button className="ghost" onClick={() => copy(f.url, 'url')}>{copied === 'url' ? 'Copied' : 'Copy'}</button><button className="ghost danger" onClick={rotate} disabled={busy}>New link</button></p>
+        {error && <p className="error">{error}</p>}
+        <p className="muted"><small>Field names are matched on their own: name / your-name / full name, phone / mobile / tel / your-tel / whatsapp, email, message / comments. Any other fields are saved in the lead's remarks.</small></p>
+      </div>
+      <div className="card">
+        <h3>WordPress</h3>
+        <ul className="plain muted">
+          <li><b>Elementor Pro form:</b> Edit form › Actions After Submit › add <b>Webhook</b> › paste the link above.</li>
+          <li><b>Contact Form 7:</b> install the free plugin <b>“CF7 to Webhook”</b>, open your form › Webhook tab › tick “Send to webhook” › paste the link.</li>
+          <li><b>WPForms / Gravity Forms / Fluent Forms / Forminator:</b> turn on their <b>Webhooks</b> add-on or integration, method POST, and paste the link.</li>
+        </ul>
+      </div>
+      <div className="card">
+        <h3>Custom website (HTML)</h3>
+        <p className="muted">Paste this form into your page, or point your own form's <b>action</b> at the link. After sending, the visitor goes back to the same page with <code>?sent=1</code> added (add a hidden <code>_redirect</code> field to send them to a thank-you page instead). JavaScript <code>fetch()</code> with JSON works too.</p>
+        <pre className="code">{html}</pre>
+        <button className="ghost" onClick={() => copy(html, 'html')}>{copied === 'html' ? 'Copied' : 'Copy HTML'}</button>
+      </div>
+    </>
+  )
+}
+
 function WebsiteForms() {
+  return <><FormUrl /><ApiKeyForms /></>
+}
+
+function ApiKeyForms() {
   const [s, reload] = useApi('/integrations/inbound')
   const { run, error, busy } = useAction()
   const [show, setShow] = useState(false)
   const [copied, setCopied] = useState('')
-  if (!s) return <p className="muted">Loading…</p>
+  if (!s) return null // the shared API key is the platform owner's; other companies only see their form link
   const url = `${location.origin}/api/inbound`
   const copy = (text, what) => navigator.clipboard.writeText(text).then(() => setCopied(what))
   const rotate = () => confirm(s.key ? 'Make a new key? Forms and Zaps using the old key stop working until you update them.' : 'Create the key?') &&
@@ -598,7 +646,7 @@ function WebsiteForms() {
   return (
     <>
       <div className="card">
-        <h3>Lead endpoint {s.key ? <span className="status u-available">On</span> : <span className="status">Off</span>}</h3>
+        <h3>API key (Zapier, Make, portals) {s.key ? <span className="status u-available">On</span> : <span className="status">Off</span>}</h3>
         <p className="muted">Your website contact form, Zapier, Make, Zameen/Graana email parsers or a phone system can send leads here. {s.website_leads_30d} website leads in the last 30 days.</p>
         <div className="kv">
           <span>Address</span><span className="row"><code>{url}</code><button className="ghost" onClick={() => copy(url, 'url')}>{copied === 'url' ? 'Copied' : 'Copy'}</button></span>

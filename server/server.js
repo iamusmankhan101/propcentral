@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
   db.exec(HR_SCHEMA) // HR & Payroll module tables (server/hr.js)
   db.exec(ACC_SCHEMA) // Accounting module tables (server/accounting.js)
   db.exec(WA_SCHEMA) // WhatsApp inbox and calling tables (server/whatsapp.js)
+  db.exec(`CREATE TABLE IF NOT EXISTS form_config(company_id INTEGER PRIMARY KEY, form_key TEXT NOT NULL UNIQUE, updated_at TEXT)`) // per-company website form key
   db.exec(TEL_SCHEMA) // phone-exchange call log (server/telephony.js)
   db.exec(SOCIAL_SCHEMA) // social planner posts (server/social.js)
   db.exec(SHARES_SCHEMA) // trackable property links (server/shares.js)
@@ -1124,6 +1125,51 @@ app.post('/api/inbound', (req, res) => {
   res.json(made)
 })
 
+// Per-company website form URL: WordPress (Contact Form 7, Elementor, WPForms, Gravity…) webhooks and plain HTML forms
+// post here. The key sits in the URL so a plain <form action> works; it only adds leads (rate-limited), like Formspree.
+const FORM_ALIAS = {
+  name: ['name', 'fullname', 'yourname', 'contactname', 'customername', 'firstname'],
+  phone: ['phone', 'mobile', 'tel', 'telephone', 'phonenumber', 'mobilenumber', 'whatsapp', 'whatsappnumber', 'contactnumber', 'cell', 'number', 'yourphone', 'yourtel', 'yourmobile'],
+  email: ['email', 'emailaddress', 'youremail', 'mail'],
+  remarks: ['message', 'remarks', 'comments', 'comment', 'inquiry', 'enquiry', 'details', 'note', 'notes', 'yourmessage', 'description'],
+}
+const formSlug = k => String(k).toLowerCase().replace(/^(form_fields|fields|input)[[_]?/, '').replace(/[^a-z0-9]/g, '')
+export function normalizeForm(body) {
+  const flat = {}
+  for (const [k, v] of Object.entries(body || {})) {
+    if (k === 'fields' && v && typeof v === 'object') { for (const [fk, fv] of Object.entries(v)) flat[fk] = fv && typeof fv === 'object' ? fv.value ?? fv.raw_value : fv; continue }
+    flat[k] = Array.isArray(v) ? v.join(', ') : v
+  }
+  const out = {}, used = new Set()
+  const bySlug = Object.fromEntries(Object.keys(flat).map(k => [formSlug(k), k]))
+  for (const [field, names] of Object.entries(FORM_ALIAS))
+    for (const n of names) if (bySlug[n] && String(flat[bySlug[n]] ?? '').trim()) { out[field] = String(flat[bySlug[n]]).trim(); used.add(bySlug[n]); break }
+  if (bySlug.lastname && used.has(bySlug.firstname) && flat[bySlug.lastname]) { out.name += ' ' + flat[bySlug.lastname]; used.add(bySlug.lastname) }
+  for (const f of LEAD_FIELDS) if (flat[f] != null && flat[f] !== '' && !used.has(f) && f !== 'remarks') { out[f] = flat[f]; used.add(f) }
+  const extra = Object.entries(flat).filter(([k, v]) => !used.has(k) && !k.startsWith('_') && !/^(form_id|form_name|key|g-recaptcha-response|submit)$/i.test(k) && v != null && String(v).trim() && typeof v !== 'object')
+    .map(([k, v]) => `${k}: ${String(v).slice(0, 500)}`)
+  if (extra.length) out.remarks = [out.remarks, ...extra].filter(Boolean).join('\n')
+  return out
+}
+const formCors = (req, res, next) => { res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type' }); req.method === 'OPTIONS' ? res.sendStatus(204) : next() }
+app.options('/api/inbound/form/:key', formCors)
+app.post('/api/inbound/form/:key', formCors, express.urlencoded({ extended: true, limit: '200kb' }), (req, res) => {
+  const cfg = req.params.key.length >= 16 && one('SELECT company_id, form_key FROM form_config WHERE form_key=?', req.params.key)
+  if (!cfg || !safeEqual(req.params.key, cfg.form_key)) throw err(401, 'This form link is not valid. Copy it again from Settings › Website forms.')
+  const html = !req.is('json') && /text\/html/.test(req.headers.accept || '')
+  const back = () => {
+    const to = String(req.body._redirect || req.headers.referer || '')
+    return /^https?:\/\//i.test(to) ? res.redirect(303, to + (to.includes('?') ? '&' : '?') + 'sent=1') : res.type('html').send('<p style="font:16px sans-serif;padding:40px;text-align:center">Thank you! We will contact you shortly.</p>')
+  }
+  if (req.body._gotcha || req.body._honeypot) return html ? back() : res.json({ ok: true }) // spam bot filled the hidden field
+  rateHit(rateKey('form', cfg.company_id), 600, 3600e3, 'Website form limit reached')
+  planCap(one('SELECT * FROM users WHERE id=?', cfg.company_id) || systemAccount(), 'leads')
+  const lead = normalizeForm(req.body)
+  if (!lead.name) lead.name = lead.email || 'Website visitor'
+  const made = createLead({ ...lead, source: lead.source || 'Website', referrer: lead.referrer || req.headers.referer || null, company_id: cfg.company_id })
+  if (made.lead_id) social.attribute(made.lead_id, [req.body.ref, lead.remarks].filter(Boolean).join(' '), cfg.company_id)
+  html ? back() : res.json({ ok: true, ...made })
+})
 // Client map link: plot status and size only, never customers or prices
 const sharedProject = token => {
   const p = token && one('SELECT id, name, city, kind, map_svg FROM projects WHERE share_token=? AND map_svg IS NOT NULL', token)
@@ -3337,12 +3383,27 @@ app.post('/api/assistant', async (req, res) => {
 })
 
 // ---- Settings › Website forms: the key for POST /api/inbound ----
-app.get('/api/integrations/inbound', adminOnly, ownCompanyIntegration, (_req, res) =>
-  res.json({ key: inboundKey() || null, from_env: !S('inbound_key') && !!process.env.INBOUND_API_KEY, website_leads_30d: one(`SELECT count(*) n FROM leads WHERE source='Website' AND created_at>?`, new Date(Date.now() - 30 * 864e5).toISOString()).n }))
+app.get('/api/integrations/inbound', adminOnly, (req, res) =>
+  req.user.role !== 'platform' && coOf(req.user) !== defaultCompanyId() ? res.json(null) // the shared key is the platform owner's only
+  : res.json({ key: inboundKey() || null, from_env: !S('inbound_key') && !!process.env.INBOUND_API_KEY, website_leads_30d: one(`SELECT count(*) n FROM leads WHERE source='Website' AND created_at>?`, new Date(Date.now() - 30 * 864e5).toISOString()).n }))
 app.post('/api/integrations/inbound/rotate', adminOnly, ownCompanyIntegration, (req, res) => {
   run(`INSERT INTO settings VALUES('inbound_key',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, JSON.stringify(crypto.randomBytes(24).toString('hex')))
   log(req, 'rotate_inbound_key', 'setting', null)
   res.json({ key: inboundKey() })
+})
+
+// ---- Settings › Website forms: this company's own form URL (POST /api/inbound/form/:key) ----
+app.get('/api/integrations/form', adminOnly, (req, res) => {
+  const c = coOf(req.user)
+  let row = one('SELECT form_key FROM form_config WHERE company_id=?', c)
+  if (!row) { run('INSERT INTO form_config(company_id,form_key,updated_at) VALUES(?,?,?)', c, crypto.randomBytes(18).toString('hex'), now()); row = one('SELECT form_key FROM form_config WHERE company_id=?', c) }
+  res.json({ url: (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '') + '/api/inbound/form/' + row.form_key,
+    leads_30d: one(`SELECT count(*) n FROM leads WHERE company_id=? AND source='Website' AND created_at>?`, c, new Date(Date.now() - 30 * 864e5).toISOString()).n })
+})
+app.post('/api/integrations/form/rotate', adminOnly, (req, res) => {
+  run('INSERT INTO form_config(company_id,form_key,updated_at) VALUES(?,?,?) ON CONFLICT(company_id) DO UPDATE SET form_key=excluded.form_key, updated_at=excluded.updated_at', coOf(req.user), crypto.randomBytes(18).toString('hex'), now())
+  log(req, 'rotate_form_key', 'setting', null)
+  res.json({ ok: true })
 })
 
 // ---- agent reports: day / week (Mon–Sun) / month, in Pakistan time ----
