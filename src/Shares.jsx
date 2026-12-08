@@ -38,6 +38,38 @@ export function SendProperty({ lead }) {
 }
 
 const factsOf = p => [p.size && `${p.size} ${p.uom || ''}`.trim(), p.bedrooms && `${p.bedrooms} bed`, p.property_type, p.purpose && `For ${p.purpose.toLowerCase()}`].filter(Boolean)
+const KIND_LABEL = { project: 'Project', unit: 'Project unit', listing: 'Listing' }
+const Tick = ({ on, set, children }) => <label className={'tick' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={e => set(e.target.checked)} />{children}</label>
+// the same cut the server makes (applyInclude), so the preview shows exactly what the lead will see
+const previewOf = (d, inc) => ({
+  ...d, photos: inc.photos ? d.photos : [], description: inc.description ? d.description : null, price: inc.prices ? d.price : null,
+  units: inc.units ? (inc.prices ? d.units : d.units?.map(({ price, ...u }) => u)) : [], materials: d.materials.filter(m => inc.materials.includes(m.id)),
+})
+// The property as the lead sees it: used for the send preview and the public page
+function PropertyView({ d, h = 'h2' }) {
+  const H = h
+  return (
+    <>
+      {d.photos.length > 0 && <div className="share-photos">{d.photos.map((p, i) => <img key={i} src={p} alt={`${d.title} photo ${i + 1}`} loading={i ? 'lazy' : 'eager'} />)}</div>}
+      <H className="pv-title">{d.title}</H>
+      {d.price ? <p className="share-price">{d.price_from ? 'From ' : ''}PKR {pkr(d.price)}</p> : null}
+      {d.location && <p className="muted" style={{ margin: 0 }}>{d.location}</p>}
+      {factsOf(d).length > 0 && <ul className="share-facts">{factsOf(d).map(f => <li key={f}>{f}</li>)}</ul>}
+      {d.features.length > 0 && <ul className="share-features">{d.features.map(f => <li key={f}>{f}</li>)}</ul>}
+      {d.description && <p className="pv-desc">{d.description}</p>}
+      {d.units?.length > 0 && (
+        <div className="pv-units">
+          <h3>Available units <span className="count">{d.units.length}</span></h3>
+          <table>
+            <thead><tr><th>Unit</th><th>Size</th>{d.units.some(u => u.price) && <th>Price</th>}</tr></thead>
+            <tbody>{d.units.map((u, i) => <tr key={i}><td>{u.label}{u.facing && <small className="muted"> · {u.facing}</small>}</td><td>{[u.size, u.uom, u.type].filter(Boolean).join(' ')}</td>{d.units.some(x => x.price) && <td className="nowrap">{u.price ? 'PKR ' + pkr(u.price) : '—'}</td>}</tr>)}</tbody>
+          </table>
+        </div>
+      )}
+      {d.materials?.length > 0 && <><h3>Brochure & plans</h3><ul className="materials">{d.materials.map((m, i) => <li key={i}><a href={m.url} target="_blank" rel="noreferrer">{MATERIAL_ICON[m.kind] || '📄'} {m.name}</a></li>)}</ul></>}
+    </>
+  )
+}
 const MATERIAL_ICON = { brochure: '📘', floor_plan: '📐', video: '🎬', other: '📄' }
 
 function SendDialog({ lead, onClose, onSent }) {
@@ -50,9 +82,14 @@ function SendDialog({ lead, onClose, onSent }) {
   const [sent, setSent] = useState(null)
   const { run, error, busy } = useAction()
   const masked = lead.phone?.includes('*')
-  const create = () => run(async () => { setSent(await api(`/leads/${lead.id}/shares`, { body: { kind: pick[0], item_id: pick[1] } })); onSent() })
+  const create = () => run(async () => { setSent(await api(`/leads/${lead.id}/shares`, { body: { kind: pick[0], item_id: pick[1], include: inc } })); onSent() })
   const back = () => { setPick(null); setSent(null) }
   const d = pick && detail?.id === pick[1] && detail?.kind === pick[0] ? detail : null
+  // what goes into the link: everything ticked by default; changing a tick after creating needs a new link
+  const [inc, setIncRaw] = useState(null)
+  const setInc = v => { setIncRaw(v); setSent(null) }
+  useEffect(() => { setIncRaw(d ? { photos: true, description: true, prices: true, units: true, materials: d.materials.map(m => m.id) } : null) }, [d])
+  const view = d && inc && previewOf(d, inc)
   return (
     <dialog ref={dlg} className="modal send-dialog" onClose={onClose}>
       <div className="row between">
@@ -68,10 +105,11 @@ function SendDialog({ lead, onClose, onSent }) {
           <div className="prop-grid">
             {(items || []).map(i => (
               <button type="button" key={i.kind + i.id} className="prop-card" onClick={() => setPick([i.kind, i.id])}>
-                <span className="prop-cover">{i.cover ? <img src={i.cover} alt="" loading="lazy" /> : <span>{i.kind === 'unit' ? 'Project unit' : 'Listing'}</span>}</span>
+                <span className="prop-cover">{i.cover ? <img src={i.cover} alt="" loading="lazy" /> : <span>{KIND_LABEL[i.kind]}</span>}</span>
+                {i.kind === 'project' && <span className="prop-tag">Whole project</span>}
                 <b>{i.title}</b>
-                {i.price ? <span className="prop-price">PKR {pkr(i.price)}</span> : null}
-                <small className="muted">{[i.location, ...factsOf(i).slice(0, 2)].filter(Boolean).join(' · ')}</small>
+                {i.price ? <span className="prop-price">{i.price_from ? 'from ' : ''}PKR {pkr(i.price)}</span> : null}
+                <small className="muted">{i.kind === 'project' ? [i.location, `${i.units} unit${i.units === 1 ? '' : 's'} available`].filter(Boolean).join(' · ') : [i.location, ...factsOf(i).slice(0, 2)].filter(Boolean).join(' · ')}</small>
                 <small className="muted">{[i.photos && `${i.photos} photo${i.photos === 1 ? '' : 's'}`, i.materials && `${i.materials} file${i.materials === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || 'No photos yet'}</small>
               </button>
             ))}
@@ -80,20 +118,21 @@ function SendDialog({ lead, onClose, onSent }) {
       )}
 
       {pick && !d && <p className="muted">Loading…</p>}
-      {d && (
+      {d && inc && (
         <div className="send-detail">
-          {d.photos.length > 0 && <div className="share-photos">{d.photos.map((p, i) => <img key={i} src={p} alt={`Photo ${i + 1}`} loading="lazy" />)}</div>}
-          <h2>{d.title}</h2>
-          {d.price ? <p className="share-price">PKR {pkr(d.price)}</p> : null}
-          <p className="muted" style={{ margin: 0 }}>{d.location}{d.status !== 'Available' && <b className="warn"> · {d.status}</b>}</p>
-          <ul className="share-facts">{factsOf(d).map(f => <li key={f}>{f}</li>)}</ul>
-          {d.features.length > 0 && <ul className="share-features">{d.features.map(f => <li key={f}>{f}</li>)}</ul>}
-          {d.description && <p>{d.description}</p>}
-          <h4>Materials</h4>
-          {d.materials.length ? (
-            <ul className="materials">{d.materials.map((m, i) => <li key={i}><a href={m.url} target="_blank" rel="noreferrer">{MATERIAL_ICON[m.kind] || '📄'} {m.name}</a></li>)}</ul>
-          ) : <p className="muted"><small>No brochure, floor plan or video attached. Add them on the {d.kind === 'unit' ? 'project' : 'listing'} page.</small></p>}
-          <p className="muted"><small>{lead.name} gets one link showing all of this, with Call and WhatsApp buttons. You'll be told when they open it.</small></p>
+          <div className="send-choose">
+            <b>Choose what to send</b>
+            <div className="checks">
+              {d.photos.length > 0 && <Tick on={inc.photos} set={v => setInc({ ...inc, photos: v })}>Photos ({d.photos.length})</Tick>}
+              {d.description && <Tick on={inc.description} set={v => setInc({ ...inc, description: v })}>Description</Tick>}
+              {(d.price || d.units?.some(u => u.price)) && <Tick on={inc.prices} set={v => setInc({ ...inc, prices: v })}>Prices</Tick>}
+              {d.units?.length > 0 && <Tick on={inc.units} set={v => setInc({ ...inc, units: v })}>Available units ({d.units.length})</Tick>}
+              {d.materials.map(m => <Tick key={m.id} on={inc.materials.includes(m.id)} set={v => setInc({ ...inc, materials: v ? [...inc.materials, m.id] : inc.materials.filter(x => x !== m.id) })}>{MATERIAL_ICON[m.kind] || '📄'} {m.name}</Tick>)}
+            </div>
+            {!d.materials.length && <small className="muted">No brochure, floor plan or video attached yet. Add them on the {d.kind === 'listing' ? 'listing' : 'project'}'s page.</small>}
+          </div>
+          <PropertyView d={view} />
+          <p className="muted"><small>{lead.name} gets one link showing what's ticked above, with Call and WhatsApp buttons. You'll be told when they open it.</small></p>
           {error && <p className="error">{error}</p>}
           {!sent ? (
             <button type="button" onClick={create} disabled={busy}>{busy ? 'Preparing…' : 'Create link'}</button>
@@ -144,19 +183,12 @@ export function SharePage({ token, view }) {
   if (error) return <div className="share-page"><div className="share-body"><h1>Link unavailable</h1><p className="muted">{error}</p></div></div>
   if (!d) return <div className="share-page"><p className="muted share-body">Loading…</p></div>
   const wa = d.whatsapp && `https://wa.me/${d.whatsapp}?text=${encodeURIComponent(`Hi, I'm interested in ${d.title} (ref ${d.ref})`)}`
-  const facts = [d.size && `${d.size} ${d.uom || ''}`, d.bedrooms && `${d.bedrooms} bed`, d.property_type, d.purpose && `For ${d.purpose.toLowerCase()}`].filter(Boolean)
   return (
     <div className="share-page">
       {d.photos.length > 0 && <div className="share-photos">{d.photos.map((p, i) => <img key={i} src={p} alt={`${d.title} photo ${i + 1}`} loading={i ? 'lazy' : 'eager'} />)}</div>}
       <div className="share-body">
         {!d.available && <p className="share-gone">This property is no longer available. Ask {d.agent.name || 'us'} about similar options.</p>}
-        <h1>{d.title}</h1>
-        {d.price ? <p className="share-price">PKR {pkr(d.price)}</p> : null}
-        <p className="muted">{d.location}</p>
-        {facts.length > 0 && <ul className="share-facts">{facts.map(f => <li key={f}>{f}</li>)}</ul>}
-        {d.features.length > 0 && <><h3>Features</h3><ul className="share-features">{d.features.map(f => <li key={f}>{f}</li>)}</ul></>}
-        {d.description && <p>{d.description}</p>}
-        {d.materials?.length > 0 && <><h3>Brochure & plans</h3><ul className="materials">{d.materials.map((m, i) => <li key={i}><a href={m.url} target="_blank" rel="noreferrer">{MATERIAL_ICON[m.kind] || '📄'} {m.name}</a></li>)}</ul></>}
+        <PropertyView d={{ ...d, photos: [] }} h="h1" />
         {d.agent.name && <div className="share-agent"><b>{d.agent.name}</b><small className="muted">Your property advisor · ref {d.ref}</small></div>}
       </div>
       {(d.agent.phone || wa) && <div className="share-bar">

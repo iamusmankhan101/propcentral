@@ -5,7 +5,7 @@
 export const SHARES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS property_shares(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, token TEXT UNIQUE NOT NULL, lead_id INTEGER NOT NULL,
   kind TEXT NOT NULL, item_id INTEGER NOT NULL, agent_id INTEGER, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL,
-  opens INTEGER NOT NULL DEFAULT 0, last_open_at TEXT, last_alert_at INTEGER);
+  opens INTEGER NOT NULL DEFAULT 0, last_open_at TEXT, last_alert_at INTEGER, include TEXT);
 CREATE INDEX IF NOT EXISTS property_shares_lead ON property_shares(lead_id);
 CREATE TABLE IF NOT EXISTS share_views(id INTEGER PRIMARY KEY, share_id INTEGER NOT NULL, started_at TEXT NOT NULL, last_ping_at INTEGER NOT NULL,
   seconds INTEGER NOT NULL DEFAULT 0, user_agent TEXT, ip TEXT);
@@ -17,12 +17,29 @@ const ALERT_MS = 30 * 6e4, LINK_DAYS = 90
 // Chat apps fetch a link the moment it is sent to draw its preview: that is not the lead opening it
 export const isBot = ua => !ua || /bot|crawl|spider|facebookexternalhit|facebookcatalog|whatsapp|telegram|slack|twitter|linkedin|discord|preview|google|bing|curl|wget|python|okhttp/i.test(ua)
 
+// What the agent chose to send. null = everything (links sent before the choice existed).
+export function readInclude(b) {
+  if (!b || typeof b !== 'object') return null
+  return { photos: !!b.photos, description: !!b.description, prices: !!b.prices, units: !!b.units,
+    materials: [].concat(b.materials || []).map(Number).filter(Number.isInteger).slice(0, 100) }
+}
+export function applyInclude(it, inc) {
+  if (!inc) return it
+  const out = { ...it, materials: it.materials.filter(m => inc.materials.includes(m.id)) }
+  if (!inc.photos) out.photos = []
+  if (!inc.description) out.description = null
+  if (!inc.prices) { out.price = null; out.units = it.units?.map(({ price, ...u }) => u) }
+  if (!inc.units && out.units) out.units = []
+  return out
+}
+const parseInclude = v => { try { return v ? JSON.parse(v) : null } catch { return null } }
+
 // The WhatsApp text: the key facts up front, everything else (photos, brochure, floor plans) behind the link
 export function shareMessage(name, it, link) {
-  const price = it.price ? `PKR ${Number(it.price).toLocaleString('en-PK')}${it.purpose === 'Rent' ? ' / month' : ''}` : null
+  const price = it.price ? `${it.price_from ? 'from ' : ''}PKR ${Number(it.price).toLocaleString('en-PK')}${it.purpose === 'Rent' ? ' / month' : ''}` : null
   const facts = [it.size && `${it.size} ${it.uom || ''}`.trim(), it.bedrooms && `${it.bedrooms} bed`, it.property_type, it.location].filter(Boolean).join(' · ')
   const extra = [it.photos?.length && `${it.photos.length} photo${it.photos.length === 1 ? '' : 's'}`, ...(it.materials || []).map(m => m.name)].filter(Boolean)
-  return [`Hi ${name}, here are the details of *${it.title}*`, price && `Price: ${price}`, facts, it.features?.length ? it.features.slice(0, 4).join(', ') : null,
+  return [`Hi ${name}, here are the details of *${it.title}*`, price && `Price: ${price}`, facts, it.units?.length ? `${it.units.length} unit${it.units.length === 1 ? '' : 's'} available` : null, it.features?.length ? it.features.slice(0, 4).join(', ') : null,
     `${extra.length ? extra.join(', ') + ': ' : 'Full details: '}${link}`].filter(Boolean).join('\n')
 }
 const digits = p => String(p || '').replace(/\D/g, '')
@@ -56,14 +73,15 @@ export function registerSharesPublic({ app, one, all, run, now, err, notify, add
   app.get('/api/public/s/:token/data', (req, res) => {
     const s = shareOf(req.params.token)
     if (!s) throw err(404, 'This link is not valid')
-    const it = itemOf(s.kind, s.item_id)
-    if (!it || it.company_id !== s.company_id) throw err(404, 'This property is no longer listed')
+    const full = itemOf(s.kind, s.item_id)
+    if (!full || full.company_id !== s.company_id) throw err(404, 'This property is no longer listed')
+    const it = applyInclude(full, parseInclude(s.include))
     // the agent who sent it; if they have no number on file, the lead's own agent
     const agent = one(`SELECT name, phone FROM users WHERE id IN (?, (SELECT agent_id FROM leads WHERE id=?)) ORDER BY (phone IS NOT NULL AND phone!='') DESC, (id=?) DESC LIMIT 1`, s.agent_id, s.lead_id, s.agent_id) || {}
     const { company_id, ...item } = it
     res.json({
       ...item, ref: s.token.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase(),
-      available: it.status === 'Available' && s.expires_at > Date.now(),
+      available: full.status === 'Available' && s.expires_at > Date.now(),
       agent: { name: agent.name || null, phone: agent.phone || null },
       whatsapp: digits(agent.phone) || digits(waNumberOf(s.company_id)) || null,
     })
@@ -95,7 +113,7 @@ export default function registerShares({ app, crypto, one, all, run, now, err, c
   app.get('/api/shareables', (req, res) => res.json(shareables(coOf(req.user), String(req.query.q || '').trim())))
   // everything the agent sees before sending: the property as the lead's page will show it
   app.get('/api/shareables/:kind/:id', (req, res) => {
-    const it = ['listing', 'unit'].includes(req.params.kind) && itemOf(req.params.kind, +req.params.id)
+    const it = ['listing', 'unit', 'project'].includes(req.params.kind) && itemOf(req.params.kind, +req.params.id)
     if (!it || it.company_id !== coOf(req.user)) throw err(404, 'Property not found')
     const { company_id, ...item } = it
     res.json({ ...item, id: +req.params.id })
@@ -104,12 +122,14 @@ export default function registerShares({ app, crypto, one, all, run, now, err, c
   app.post('/api/leads/:id/shares', (req, res) => {
     const lead = scopedLead(req.user, req.params.id)
     const kind = req.body.kind, itemId = +req.body.item_id
-    if (!['listing', 'unit'].includes(kind) || !itemId) throw err(400, 'Pick a listing or a project unit')
-    const it = itemOf(kind, itemId)
-    if (!it || it.company_id !== coOf(req.user)) throw err(404, 'Property not found')
+    if (!['listing', 'unit', 'project'].includes(kind) || !itemId) throw err(400, 'Pick a project, listing or unit')
+    const full = itemOf(kind, itemId)
+    if (!full || full.company_id !== coOf(req.user)) throw err(404, 'Property not found')
+    const include = readInclude(req.body.include)
+    const it = applyInclude(full, include)
     const token = crypto.randomBytes(16).toString('base64url')
-    const id = run('INSERT INTO property_shares(company_id,token,lead_id,kind,item_id,agent_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)',
-      coOf(req.user), token, lead.id, kind, itemId, req.user.id, now(), Date.now() + LINK_DAYS * 864e5).lastInsertRowid
+    const id = run('INSERT INTO property_shares(company_id,token,lead_id,kind,item_id,agent_id,created_at,expires_at,include) VALUES(?,?,?,?,?,?,?,?,?)',
+      coOf(req.user), token, lead.id, kind, itemId, req.user.id, now(), Date.now() + LINK_DAYS * 864e5, include && JSON.stringify(include)).lastInsertRowid
     addActivity(lead.id, req.user.id, 'system', `Sent the link to ${it.title}`)
     const link = `${base(req)}/api/public/s/${token}`
     res.json({ id, token, link, title: it.title, phone: lead.phone, message: shareMessage(lead.name, it, link) })

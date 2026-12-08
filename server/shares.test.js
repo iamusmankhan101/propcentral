@@ -46,26 +46,39 @@ test('property links: open tracking, live view, alerts, call lookup and ringing'
   assert.equal((await call('GET', '/shareables/unit/999999', agent1)).status, 404)
   const path_ = '/public/s/' + sent.token
 
-  // WhatsApp's preview fetch and the agent's own click are not opens
+  // a whole project, sending only what the agent ticked: units without prices, one brochure, no photos
+  const proj = items.find(i => i.kind === 'project')
+  assert.ok(proj && proj.units > 0, 'projects are offered with their available units')
+  await call('POST', '/media', A, { entity: 'project', entity_id: proj.id, kind: 'brochure', name: 'Main brochure', data: 'data:application/pdf;base64,' + Buffer.from('%PDF-1.1').toString('base64') })
+  await call('POST', '/media', A, { entity: 'project', entity_id: proj.id, kind: 'video', name: 'Drone video', url: 'https://example.com/v' })
+  const pd = await json(await call('GET', `/shareables/project/${proj.id}`, agent1))
+  assert.equal(pd.materials.length, 2); assert.ok(pd.units.length > 0 && pd.units[0].price > 0)
+  const brochure = pd.materials.find(m => m.kind === 'brochure')
+  const ps = await json(await call('POST', `/leads/${leadId}/shares`, agent1, { kind: 'project', item_id: proj.id, include: { units: true, prices: false, photos: false, description: false, materials: [brochure.id] } }))
+  assert.match(ps.message, /Main brochure/); assert.doesNotMatch(ps.message, /Drone video|Price:/); assert.match(ps.message, /units? available/)
+  const pub = await json(await call('GET', `/public/s/${ps.token}/data`))
+  assert.deepEqual(pub.materials.map(m => m.name), ['Main brochure']); assert.equal(pub.price, null)
+  assert.ok(pub.units.length > 0 && pub.units.every(u => u.price === undefined), 'unit prices left out')
+
   const bot = await call('GET', path_, null, null, { 'user-agent': 'WhatsApp/2.23.20.0 A' })
   assert.equal(bot.status, 302); assert.equal(bot.headers.get('location'), '/#/s/' + sent.token)
   const own = await call('GET', path_, null, null, { 'user-agent': PHONE_UA, cookie: 'ec_session=' + agent1 })
   assert.equal(own.headers.get('location'), '/#/s/' + sent.token)
-  let row = (await json(await call('GET', `/leads/${leadId}/shares`, agent1)))[0]
+  let row = (await json(await call('GET', `/leads/${leadId}/shares`, agent1))).find(x => x.id === sent.id)
   assert.equal(row.opens, 0); assert.equal(row.live, false)
 
   // the lead opens it: counted, agent alerted, viewing now
   const open = await call('GET', path_, null, null, { 'user-agent': PHONE_UA })
   const v = +open.headers.get('location').match(/\?v=(\d+)$/)[1]
-  row = (await json(await call('GET', `/leads/${leadId}/shares`, agent1)))[0]
+  row = (await json(await call('GET', `/leads/${leadId}/shares`, agent1))).find(x => x.id === sent.id)
   assert.equal(row.opens, 1); assert.equal(row.live, true)
   const alerts = async () => (await json(await call('GET', '/notifications', agent1))).rows.filter(x => /Sara Link opened/.test(x.text))
   assert.equal((await alerts()).length, 1)
-  assert.equal((await json(await call('GET', '/shares/live', agent1)))[0].lead_id, leadId)
+  assert.equal((await json(await call('GET', '/shares/live', agent1))).find(x => x.id === sent.id).lead_id, leadId)
 
   // a second open soon after counts, but does not alert again
   await call('GET', path_, null, null, { 'user-agent': PHONE_UA })
-  assert.equal((await json(await call('GET', `/leads/${leadId}/shares`, agent1)))[0].opens, 2)
+  assert.equal((await json(await call('GET', `/leads/${leadId}/shares`, agent1))).find(x => x.id === sent.id).opens, 2)
   assert.equal((await alerts()).length, 1)
 
   // pings: public, no app header needed; a view of another link is refused

@@ -50,7 +50,7 @@ const dbToken = clean(process.env.CRM_DATABASE_TOKEN) || clean(process.env.TURSO
 const remote = /^(libsql|https?):/i.test(dbUrl)
 // /api/health may report where a remote database lives, but only the hostname: never the token or path
 const dbHost = remote ? (() => { try { return new URL(dbUrl.replace(/^libsql:/, 'https:')).hostname || null } catch { return null } })() : null
-const SCHEMA_VERSION = '25' // 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
+const SCHEMA_VERSION = '26' // 26: property_shares.include (what a sent link shows); 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
 // Every plan starts with a free trial. TRIAL_DAYS=0 is how the tests (and a demo) force the lock immediately.
 const TRIAL_DAYS = Number.isFinite(+process.env.TRIAL_DAYS) && process.env.TRIAL_DAYS !== '' ? +process.env.TRIAL_DAYS : 7
 const trialEndsAt = () => new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString()
@@ -187,6 +187,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
     addColumn('allotments', 'dealer_id', 'INTEGER')
     addColumn('allotments', 'form', 'TEXT') // booking application form: father name, address, nominee…
     addColumn('allotments', 'checklist', 'TEXT') // booking papers received: {"item": {at, by}}
+    addColumn('property_shares', 'include', 'TEXT') // JSON: which parts of the property the link shows (server/shares.js)
     addColumn('leads', 'post_id', 'INTEGER') // the social post that brought the lead (server/social.js)
     db.exec('DROP TABLE IF EXISTS sessions') // raw-token sessions from before 25: everyone signs in once more
     addColumn('commissions', 'note', 'TEXT') // reason for a manual adjustment or cancellation
@@ -1000,28 +1001,44 @@ function shareItem(kind, id) {
         ...all(`SELECT token FROM media WHERE entity='project' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 12`, p.id).map(m => '/api/files/' + m.token)],
       materials: materialsOf('project', p.id) }
   }
+  if (kind === 'project') {
+    if (!one('SELECT 1 FROM projects WHERE id=?', id)) return null
+    const p = projectRow(id)
+    const units = pricedUnits(p, "un.status='Available'").slice(0, 200)
+      .map(un => ({ label: unitLabel(un), type: un.unit_type, size: un.size, uom: un.uom, facing: un.facing || null, price: un.price?.total ?? null }))
+    const prices = units.map(u => u.price).filter(Boolean)
+    const types = [...new Set(units.map(u => `${u.size ?? ''} ${u.uom} ${u.type}`.trim()))]
+    return { company_id: companyOfProject(p.id), kind, title: p.name, purpose: 'Sale', property_type: p.kind === 'building' ? 'Apartments' : 'Plots',
+      price: prices.length ? Math.min(...prices) : null, price_from: prices.length > 1, status: units.length ? 'Available' : 'Sold out',
+      size: null, uom: null, bedrooms: null, location: p.city || '', features: types.slice(0, 6), description: p.notes || null,
+      photos: all(`SELECT token FROM media WHERE entity='project' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 20`, p.id).map(m => '/api/files/' + m.token),
+      materials: materialsOf('project', p.id), units }
+  }
   return null
 }
 // brochures, floor plans, videos and other files attached to the listing or the unit's project (served by unguessable token)
 const MATERIAL_LABEL = { brochure: 'Brochure', floor_plan: 'Floor plan', video: 'Video', other: 'Document' }
-const materialsOf = (entity, id) => all(`SELECT kind, name, token, url, mime FROM media WHERE entity=? AND entity_id=? AND kind!='photo' ORDER BY kind, id`, entity, id)
-  .map(m => ({ kind: m.kind, name: m.name || MATERIAL_LABEL[m.kind] || 'File', url: m.kind === 'video' ? m.url : '/api/files/' + m.token, pdf: m.mime === 'application/pdf' }))
+const materialsOf = (entity, id) => all(`SELECT id, kind, name, token, url, mime FROM media WHERE entity=? AND entity_id=? AND kind!='photo' ORDER BY kind, id`, entity, id)
+  .map(m => ({ id: m.id, kind: m.kind, name: m.name || MATERIAL_LABEL[m.kind] || 'File', url: m.kind === 'video' ? m.url : '/api/files/' + m.token, pdf: m.mime === 'application/pdf' }))
 const listOf = v => {
   if (!v) return []
   try { const a = JSON.parse(v); if (Array.isArray(a)) return a.map(String) } catch { /* comma text */ }
   return String(v).split(/[,\n]/).map(x => x.trim()).filter(Boolean)
 }
-// what an agent can send: available listings and project units of the company, matched on the search text
+// what an agent can send: whole projects, available listings and project units of the company, matched on the search text
 function shareables(company, q) {
   const like = '%' + q + '%'
+  const projects = all(`SELECT p.id FROM projects p JOIN users cr ON cr.id=p.created_by WHERE (cr.id=? OR cr.owner_id=?) AND (? = '' OR p.name LIKE ? OR p.city LIKE ?) ORDER BY p.name LIMIT 10`,
+    company, company, q, like, like)
   const listings = all(`SELECT id FROM listings WHERE company_id=? AND status='Available' AND (? = '' OR title LIKE ? OR area LIKE ? OR property_type LIKE ?) ORDER BY id DESC LIMIT 15`, company, q, like, like, like)
   const units = all(`SELECT un.id FROM units un JOIN projects p ON p.id=un.project_id JOIN users cr ON cr.id=p.created_by
     WHERE un.status='Available' AND (cr.id=? OR cr.owner_id=?) AND (? = '' OR p.name LIKE ? OR un.unit_no LIKE ? OR un.block LIKE ? OR un.unit_type LIKE ?) ORDER BY p.name, un.id LIMIT 15`, company, company, q, like, like, like, like)
-  return [...listings.map(r => ['listing', r.id]), ...units.map(r => ['unit', r.id])]
+  return [...projects.map(r => ['project', r.id]), ...listings.map(r => ['listing', r.id]), ...units.map(r => ['unit', r.id])]
     .map(([kind, id]) => {
       const it = shareItem(kind, id)
       return it && { kind, id, title: it.title, price: it.price, purpose: it.purpose, property_type: it.property_type, size: it.size, uom: it.uom, bedrooms: it.bedrooms,
-        location: it.location, cover: it.photos.find(x => x.startsWith('/api/files/')) || null, photos: it.photos.length, materials: it.materials.length }
+        location: it.location, cover: it.photos.find(x => x.startsWith('/api/files/')) || null, photos: it.photos.length, materials: it.materials.length,
+        price_from: it.price_from, units: it.units?.length ?? null }
     }).filter(Boolean)
 }
 // the company of whoever is signed in on this browser (the agent opening their own link), or null

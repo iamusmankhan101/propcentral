@@ -1086,3 +1086,14 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 .material-add .row { flex-wrap: wrap; gap: 8px; }
 .material-add input[type=url] { flex: 1; min-width: 180px; }
 .material-add input[name=name] { width: 150px; }
+.send-choose { background: var(--field); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+.send-choose .checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.tick { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 99px; background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.tick input { margin: 0; accent-color: var(--accent); }
+.tick.on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.prop-tag { align-self: flex-start; margin: 8px 12px 0; font-size: 11px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); border-radius: 99px; padding: 2px 8px; }
+.pv-title { margin: 4px 0 0; }
+.pv-desc { white-space: pre-line; }
+.pv-units { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.pv-units h3 { margin: 0 0 6px; font-size: 15px; }
+.pv-units th, .pv-units td { padding: 7px 6px; font-size: 13px; }
