@@ -303,18 +303,19 @@ export function Settings({ query = '' }) {
   const saved = () => { reload(); m.reloadMeta() }
   const title = SECTIONS.find(x => x[0] === tab)?.[1] || 'Settings'
   return (
-    <section className="settings">
+    <section className={'settings' + (want ? ' picked' : '')}>
       <div className="settings-nav card" role="navigation" aria-label="Settings sections">
         {GROUPS.map(g => allowed.some(x => groupOf(x[0]) === g) && (
           <div key={g}>
             <small>{g}</small>
             {allowed.filter(x => groupOf(x[0]) === g).map(([k, l, icon]) => (
-              <a key={k} href={'#/settings?tab=' + k} className={tab === k ? 'on' : ''}><Icon name={icon} size={16} />{l}</a>
+              <a key={k} href={'#/settings?tab=' + k} className={tab === k ? 'on' : ''}><Icon name={icon} size={16} /><span>{l}</span><i className="chev" aria-hidden="true">›</i></a>
             ))}
           </div>
         ))}
       </div>
       <div className="settings-body">
+        <a className="settings-back" href="#/settings">‹ Settings</a>
         <h2>{title}</h2>
         {tab === 'profile' && <><Profile />{m.can('settings') && <><h3 className="settings-subhead">Company details</h3><BrandSettings /></>}</>}
         {tab === 'security' && <Security />}
