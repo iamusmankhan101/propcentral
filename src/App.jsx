@@ -250,6 +250,7 @@ function LogoIntro() {
 }
 
 const isStandalonePwa = () => typeof window !== 'undefined' && (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true)
+const PWA_SPLASH_VERSION = '1'
 
 function PwaSplash({ exiting = false }) {
   return (
@@ -487,7 +488,7 @@ function MoreMenu({ items, path, home }) {
 
 export default function App() {
   const [route, setRoute] = useState(location.hash.slice(1) || '/')
-  const [pwaSplashPhase, setPwaSplashPhase] = useState(() => isStandalonePwa() && sessionStorage.pwaSplashSeen !== '1' ? 'show' : 'done')
+  const [pwaSplashPhase, setPwaSplashPhase] = useState(() => isStandalonePwa() && localStorage.pwaSplashSeen !== PWA_SPLASH_VERSION ? 'show' : 'done')
   const searchInput = useRef()
   const [meta, reloadMeta, metaError] = useApi('/meta')
   const [signedOut, setSignedOut] = useState(false)
@@ -501,7 +502,7 @@ export default function App() {
 
   useEffect(() => {
     if (pwaSplashPhase !== 'show') return undefined
-    sessionStorage.pwaSplashSeen = '1'
+    localStorage.pwaSplashSeen = PWA_SPLASH_VERSION
     const exitTimer = setTimeout(() => setPwaSplashPhase('exit'), 5200)
     const doneTimer = setTimeout(() => setPwaSplashPhase('done'), 5850)
     return () => { clearTimeout(exitTimer); clearTimeout(doneTimer) }
@@ -641,7 +642,7 @@ export default function App() {
           <div className="nav-user">
             <a className="avatar" href="#/settings?tab=profile" aria-label="Profile and settings">{meta.me.name.split(' ').map(w => w[0]).join('').slice(0, 2)}</a>
             <a className="who" href="#/settings?tab=profile"><b>{meta.me.name}</b><small>{meta.me.role.replace('_', ' ')}</small></a>
-            <button className="nav-logout" onClick={logout} aria-label="Log out"><Icon name="logout" size={18} /></button>
+            <button className="nav-logout" onClick={logout} aria-label="Log out"><Icon name="logout" size={18} /><span>Log out</span></button>
           </div>
         </nav>
         <main>

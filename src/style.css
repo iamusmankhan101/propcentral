@@ -773,6 +773,7 @@ tr.link:hover td { background: #fffaf9; }
   nav > a:not(.logo), nav .more-btn { width: auto; height: auto; justify-content: flex-start; padding: 8px 10px; }
   nav .more { width: auto; }
   .nav-user { width: auto; justify-content: initial; padding-left: 4px; padding-right: 4px; }
+  .nav-user .nav-logout { display: flex; align-items: center; gap: 9px; width: 100%; font: inherit; text-align: left; cursor: pointer; }
 }
 
 @media (max-width: 900px) {
