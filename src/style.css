@@ -1463,3 +1463,20 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
   nav > a.active, nav .more-btn.active { background: rgba(255,138,61,.16); color: #ff8a3d; opacity: 1; }
   nav > a:not(.logo) svg, nav .more-btn svg, nav > a.active svg { color: inherit; }
 }
+.qr-card { text-align: center; } .qr-card img { display: block; margin: 12px auto; max-width: 100%; height: auto; }
+.perm-checks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 6px 0 0; }
+.perm-checks legend { font-weight: 700; font-size: 13px; padding: 0 6px; }
+.perm-checks label { display: flex; align-items: center; gap: 6px; font-size: 13px; text-transform: capitalize; white-space: nowrap; }
+.perm-checks .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; padding: 0 0 0 6px; }
+.pl-bar { margin: 10px 0; font-size: 13px; }
+.pl-track { height: 7px; background: var(--field); border-radius: 99px; overflow: hidden; margin-top: 4px; }
+.pl-track > div { height: 100%; border-radius: 99px; }
+.ledger-table .num { text-align: right; white-space: nowrap; }
+.ledger-table .in { color: #147d52; font-weight: 700; }
+.ledger-table .out { color: #b42318; font-weight: 700; }
+.ledger-table .voided td { text-decoration: line-through; }
+.ledger-month td { background: var(--accent-soft); color: var(--accent-ink); font-weight: 800; }
+.ledger-day td { background: #faf9f8; font-size: 12px; color: var(--muted); font-weight: 700; }
+.ledger-edge td { background: #f6f4f3; font-weight: 800; }
+@media print { body:has(.ledger-book) .shell > nav, body:has(.ledger-book) .page-head, .ledger-book .no-print { display: none !important; } }
+.settings-subhead { margin: 22px 0 10px; font-size: 17px; }

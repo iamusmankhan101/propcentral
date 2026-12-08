@@ -55,7 +55,7 @@ const pushPublicKey = clean(process.env.VAPID_PUBLIC_KEY)
 const pushPrivateKey = clean(process.env.VAPID_PRIVATE_KEY)
 const pushSubject = clean(process.env.VAPID_SUBJECT) || 'mailto:support@estatecentric.com'
 if (pushPublicKey && pushPrivateKey) webpush.setVapidDetails(pushSubject, pushPublicKey, pushPrivateKey)
-const SCHEMA_VERSION = '27' // 27: Salon Central attendance/payroll fields; 26: property_shares.include (what a sent link shows); 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
+const SCHEMA_VERSION = '28' // 28: users.perms (per-user access ticks); 27: Salon Central attendance/payroll fields; 26: property_shares.include (what a sent link shows); 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
 // Every plan starts with a free trial. TRIAL_DAYS=0 is how the tests (and a demo) force the lock immediately.
 const TRIAL_DAYS = Number.isFinite(+process.env.TRIAL_DAYS) && process.env.TRIAL_DAYS !== '' ? +process.env.TRIAL_DAYS : 7
 const trialEndsAt = () => new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString()
@@ -251,6 +251,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
     addColumn('wa_config', 'record_calls', 'INTEGER NOT NULL DEFAULT 0')
     addColumn('users', 'brand', 'TEXT') // JSON letterhead for this company (set on the main account): name, logo data URL, address, phone…
     addColumn('users', 'email_verified', 'INTEGER DEFAULT 0')
+    addColumn('users', 'perms', 'TEXT') // JSON list of permissions ticked for this user; NULL = their role's defaults
     addColumn('users', 'created_at', 'TEXT') // when the account was created; NULL for accounts that predate the column
     addColumn('users', 'two_factor_method', "TEXT DEFAULT 'email'") // 'email' | 'totp' | null
     // 2FA login email verification codes
@@ -325,7 +326,8 @@ const ACCESS = ['own', 'team', 'branch', 'all', 'none']
 const roles = () => [...BUILT_IN_ROLES, ...(S('custom_roles') || [])]
 const accessOf = role => roles().find(r => r.key === role)?.access ?? 'none'
 const S = key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? 'null') ?? DEFAULTS[key]
-const can = (u, perm) => (u.role === 'owner' && ['export', 'import'].includes(perm)) || ({ ...DEFAULTS.permissions, ...S('permissions') })[perm]?.includes(u.role) // saved matrix + permissions added later
+const ownPerms = u => { try { return u.perms ? JSON.parse(u.perms) : null } catch { return null } }
+const can = (u, perm) => u.role !== 'platform' && ownPerms(u) ? ownPerms(u).includes(perm) : (u.role === 'owner' && ['export', 'import'].includes(perm)) || ({ ...DEFAULTS.permissions, ...S('permissions') })[perm]?.includes(u.role) // saved matrix + permissions added later
 const closedJson = () => JSON.stringify(S('closed_statuses'))
 const OPEN = `l.deleted=0 AND l.status NOT IN (SELECT value FROM json_each(?))`
 
@@ -1794,6 +1796,19 @@ app.post('/api/notifications/read', (req, res) => { run('UPDATE notifications SE
 
 // ---- users & org (M22) ----
 const USER_FIELDS = ['name', 'email', 'phone', 'role', 'team_id', 'branch_id', 'max_open', 'available', 'commission_rate', 'extension']
+// Per-user access ticks. null/undefined = follow the role. You can only hand out access you hold yourself.
+const pickPerms = (raw, actor) => {
+  if (raw === undefined) return undefined
+  if (raw === null || raw === '') return null
+  const list = Array.isArray(raw) ? raw : (() => { try { return JSON.parse(raw) } catch { return null } })()
+  if (!Array.isArray(list)) throw err(400, 'Permissions must be a list')
+  const known = Object.keys(allPerms())
+  for (const p of list) {
+    if (!known.includes(p)) throw err(400, 'Unknown permission: ' + p)
+    if (!can(actor, p) && actor.role !== 'admin') throw err(403, 'You cannot grant a permission you do not have: ' + p)
+  }
+  return JSON.stringify([...new Set(list)])
+}
 const checkRole = (f, actor) => {
   if (!('role' in f)) return
   if (!roles().some(r => r.key === f.role)) throw err(400, 'Unknown role')
@@ -1820,7 +1835,7 @@ const createUserInvite = async (user, req) => {
 }
 app.get('/api/users', guard('manage_users'), (req, res) => {
   const [where, params] = accountUsersWhere(req.user)
-  res.json(all(`SELECT u.id, ${USER_FIELDS.map(f => 'u.' + f)}, u.active, u.totp_on,
+  res.json(all(`SELECT u.id, ${USER_FIELDS.map(f => 'u.' + f)}, u.active, u.totp_on, u.perms,
   u.plan, u.trial_ends_at, u.paid_at, u.owner_id, u.modules,
   (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND ${OPEN}) open_leads FROM users u WHERE ${where} ORDER BY u.active DESC, u.name`, closedJson(), ...params))
 })
@@ -1868,10 +1883,13 @@ app.post('/api/users', guard('manage_users'), async (req, res) => {
   planCap(req.user, 'users')
   const plan = req.body.plan ? pickPlan(req.body.plan) : null
   const owner = req.user.role === 'platform' ? null : req.user.owner_id ?? req.user.id
+  const perms = pickPerms(req.body.perms, req.user)
+  if (perms) f.perms = perms
   const cols = [...Object.keys(f), 'pass', 'owner_id', 'created_at', ...(plan ? ['plan', 'trial_ends_at'] : [])]
   const id = run(`INSERT INTO users(${cols}) VALUES(${cols.map(() => '?')})`, ...Object.values(f), hash(setupPass), owner, now(),
     ...(plan ? [plan.id, trialEndsAt()] : [])).lastInsertRowid
   log(req, 'create', 'user', id, { ...f, plan: plan?.id })
+  if (req.body.add_employee && owner) app.locals.hrAddEmployee(req.user, id)
   const invitation = await createUserInvite({ id, name: f.name, email: f.email }, req)
   notify(id, 'Your Estate Centric invitation is ready. Check your email or ask an admin for the setup link.', null)
   log(req, 'invite', 'user', id, { email_sent: invitation.email_sent })
@@ -1882,6 +1900,11 @@ app.patch('/api/users/:id', guard('manage_users'), (req, res) => {
   if (!target) throw err(404, 'User not found')
   const f = pick(req.body, USER_FIELDS)
   checkRate(f); checkRole(f, req.user)
+  const perms = pickPerms(req.body.perms, req.user)
+  if (perms !== undefined) {
+    if (target.owner_id == null) throw err(400, 'The main workspace account always has full access')
+    f.perms = perms
+  }
   if ('role' in f && target.owner_id == null && !['admin', 'owner'].includes(f.role)) throw err(400, 'The main workspace account must keep an admin or owner role')
   if (req.body.password) {
     const pass = typeof req.body.password === 'string' ? req.body.password : ''

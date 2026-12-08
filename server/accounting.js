@@ -85,7 +85,13 @@ export default function registerAccounting({ app, one, all, run, tx, err, log, c
     const rows = all(`SELECT e.*, a.name account_name, t.name to_account_name FROM acc_entries e JOIN acc_accounts a ON a.id=e.account_id LEFT JOIN acc_accounts t ON t.id=e.to_account_id
       WHERE e.company_id=? AND e.date BETWEEN ? AND ? AND (?='' OR e.kind=?) AND (?=0 OR e.account_id=? OR e.to_account_id=?) AND (?='%%' OR e.party LIKE ? OR e.note LIKE ? OR e.category LIKE ? OR e.ref LIKE ?)
       ORDER BY e.date DESC, e.id DESC LIMIT 1000`, co(req.user), from, to, req.query.kind || '', req.query.kind || '', +req.query.account || 0, +req.query.account || 0, +req.query.account || 0, q, q, q, q, q)
-    res.json({ from, to, rows })
+    // Opening balance for the day book: the chosen account (or all of them) as it stood the day before `from`.
+    // Transfers between two counted accounts cancel out, so "all accounts" only moves on income and expense.
+    const accId = +req.query.account || 0, c = co(req.user)
+    const accs = all('SELECT * FROM acc_accounts WHERE company_id=? AND (?=0 OR id=?)', c, accId, accId)
+    const before = all('SELECT kind, account_id, to_account_id, amount, voided_at FROM acc_entries WHERE company_id=? AND date<?', c, from)
+    const opening = accs.reduce((sum, a) => sum + balanceOf(a, before), 0)
+    res.json({ from, to, rows, opening })
   })
   app.post('/api/acc/entries', acc, (req, res) => {
     const b = req.body || {}, c = co(req.user)
@@ -212,6 +218,11 @@ export default function registerAccounting({ app, one, all, run, tx, err, log, c
       from, to, income, expense, income_total: total(income), expense_total: total(expense), net: total(income) - total(expense),
       accounts: accountsWithBalance(c).filter(a => a.active),
       months: months.map(m => ({ month: m, income: series.find(s => s.m === m && s.kind === 'income')?.n || 0, expense: series.find(s => s.m === m && s.kind === 'expense')?.n || 0 })),
+      by_account: accountsWithBalance(c).map(a => {
+        const inn = one(`SELECT COALESCE(SUM(amount),0) n FROM acc_entries WHERE company_id=? AND account_id=? AND kind='income' AND voided_at IS NULL AND date BETWEEN ? AND ?`, c, a.id, from, to).n
+        const out = one(`SELECT COALESCE(SUM(amount),0) n FROM acc_entries WHERE company_id=? AND account_id=? AND kind='expense' AND voided_at IS NULL AND date BETWEEN ? AND ?`, c, a.id, from, to).n
+        return { id: a.id, name: a.name, kind: a.kind, income: inn, expense: out, net: inn - out }
+      }),
       payables: { total: bills.reduce((s, b) => s + b.balance, 0), overdue: bills.filter(b => b.status === 'overdue').reduce((s, b) => s + b.balance, 0), count: bills.length },
     })
   })

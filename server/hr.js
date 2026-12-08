@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 // HR & Payroll module. Switched on per company (module `hr`) and gated by the `hr` / `payroll` permissions.
 // Every row carries company_id = the company's main account, so one client never sees another's staff or salaries.
 // Registered from server.js with the shared helpers; kept in its own file so the monolith stays readable.
@@ -11,6 +12,7 @@ CREATE TABLE IF NOT EXISTS hr_employees(id INTEGER PRIMARY KEY, company_id INTEG
 CREATE INDEX IF NOT EXISTS hr_employees_company ON hr_employees(company_id);
 CREATE TABLE IF NOT EXISTS hr_attendance(employee_id INTEGER NOT NULL, company_id INTEGER NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL, check_in TEXT, check_out TEXT,
   note TEXT, PRIMARY KEY(employee_id, date));
+CREATE TABLE IF NOT EXISTS hr_qr(company_id INTEGER PRIMARY KEY, token TEXT NOT NULL, date TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS hr_attendance_day ON hr_attendance(company_id, date);
 CREATE TABLE IF NOT EXISTS hr_leaves(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, employee_id INTEGER NOT NULL, from_date TEXT NOT NULL, to_date TEXT NOT NULL,
   kind TEXT NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', decided_by INTEGER, decided_at TEXT, created_by INTEGER, created_at TEXT);
@@ -32,6 +34,8 @@ const PAY_METHODS = ['Cash', 'Bank transfer', 'Cheque', 'Online']
 const EMP_FIELDS = ['user_id', 'name', 'phone', 'cnic', 'email', 'designation', 'department', 'join_date', 'pay_type', 'base_salary', 'daily_rate', 'commission_rate', 'allowance', 'paid_leaves_per_month', 'standard_hours_per_day', 'shift_start', 'shift_end', 'weekly_off_days', 'bank', 'notes']
 const WEEKLY_OFF = [0] // ponytail: Sunday is the weekly off for every company; make it a per-company setting when a client works another pattern
 
+// 'HH:MM' + minutes, as 'HH:MM' (same day, clamped at 23:59)
+export const addMinutes = (hm, m) => { const t = Math.min(+hm.slice(0, 2) * 60 + +hm.slice(3, 5) + m, 1439); return String(t / 60 | 0).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') }
 const isMonth = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '')
 const dayList = (from, to) => { // inclusive list of YYYY-MM-DD between two dates
   const out = [], d = new Date(from + 'T00:00:00Z'), end = new Date(to + 'T00:00:00Z')
@@ -96,6 +100,16 @@ export default function registerHr({ app, one, all, run, tx, err, log, can, modu
     return x.id
   }
 
+  // An employee row for a CRM login, unless one is already linked. Used by user creation and the bulk "add all users" button.
+  const employeeFor = (companyId, u) => one('SELECT id FROM hr_employees WHERE company_id=? AND user_id=?', companyId, u.id)?.id
+    ?? run(`INSERT INTO hr_employees(company_id,user_id,name,phone,email,join_date,pay_type,created_at) VALUES(?,?,?,?,?,?,'salary',?)`,
+      companyId, u.id, u.name, u.phone || null, u.email || null, today(), now()).lastInsertRowid
+  app.locals.hrAddEmployee = (actor, userId) => {
+    if (!modulesOf(actor).includes('hr')) return null
+    const u = one('SELECT id, name, phone, email FROM users WHERE id=?', userId)
+    return u && employeeFor(co(actor), u)
+  }
+
   // ---- overview ----
   app.get('/api/hr/summary', hr, (req, res) => {
     const c = co(req.user), t = today(), month = t.slice(0, 7)
@@ -125,6 +139,14 @@ export default function registerHr({ app, one, all, run, tx, err, log, can, modu
     const id = run(`INSERT INTO hr_employees(${Object.keys(vals)}) VALUES(${Object.keys(vals).map(() => '?')})`, ...Object.values(vals)).lastInsertRowid
     log(req, 'create', 'hr_employee', id, { name: f.name })
     res.json({ id })
+  })
+  app.post('/api/hr/employees/sync', hr, (req, res) => {
+    const c = co(req.user)
+    const users = all(`SELECT id, name, phone, email FROM users WHERE (id=? OR owner_id=?) AND active=1
+      AND id NOT IN (SELECT user_id FROM hr_employees WHERE company_id=? AND user_id IS NOT NULL)`, c, c, c)
+    tx(() => { for (const u of users) employeeFor(c, u) })()
+    log(req, 'create', 'hr_employee', null, { synced: users.length })
+    res.json({ added: users.length })
   })
   app.get('/api/hr/employees/:id', hr, (req, res) => {
     const e = emp(req), m = (req.query.month && isMonth(req.query.month)) ? req.query.month : today().slice(0, 7), pay = can(req.user, 'payroll')
@@ -180,6 +202,36 @@ export default function registerHr({ app, one, all, run, tx, err, log, can, modu
     const rows = all(`SELECT a.employee_id, a.date, a.status FROM hr_attendance a WHERE a.company_id=? AND a.date LIKE ?`, co(req.user), month + '%')
     const emps = all(`SELECT id, name FROM hr_employees WHERE company_id=? AND status='active' ORDER BY name`, co(req.user))
     res.json({ month, days: monthDays(month).map(d => ({ date: d, workday: isWorkday(d) })), employees: emps, marks: rows })
+  })
+
+  // ---- QR check-in ----
+  // The office shows a QR that changes every day; a staff member scans it on their own phone while logged in.
+  // ponytail: a photo of today's QR still works from home; add GPS/Wi-Fi checks if that gets abused.
+  const qrToken = c => {
+    const t = today(), row = one('SELECT token, date FROM hr_qr WHERE company_id=?', c)
+    if (row?.date === t) return row.token
+    const token = crypto.randomBytes(12).toString('base64url')
+    run('INSERT INTO hr_qr(company_id,token,date) VALUES(?,?,?) ON CONFLICT(company_id) DO UPDATE SET token=excluded.token, date=excluded.date', c, token, t)
+    return token
+  }
+  app.get('/api/hr/qr', hr, (req, res) => res.json({ token: qrToken(co(req.user)), date: today() }))
+  app.post('/api/hr/checkin', (req, res) => {
+    const c = co(req.user), date = today()
+    if (!modulesOf(req.user).includes('hr')) throw err(403, 'HR & Payroll is not enabled for your account')
+    if (!req.body?.token || req.body.token !== qrToken(c)) throw err(400, 'This QR code has expired. Scan the one shown in the office today.')
+    const e = one(`SELECT id, name, shift_start FROM hr_employees WHERE company_id=? AND user_id=? AND status='active'`, c, req.user.id)
+    if (!e) throw err(404, 'You are not set up as an employee yet. Ask HR to add you.')
+    const time = new Date(Date.now() + 5 * 3600e3).toISOString().slice(11, 16) // Pakistan time, HH:MM
+    const a = one('SELECT status, check_in, check_out FROM hr_attendance WHERE employee_id=? AND date=?', e.id, date)
+    if (!a?.check_in) {
+      const late = e.shift_start && time > addMinutes(e.shift_start, 15)
+      run(`INSERT INTO hr_attendance(employee_id,company_id,date,status,check_in) VALUES(?,?,?,?,?)
+        ON CONFLICT(employee_id,date) DO UPDATE SET check_in=excluded.check_in, status=excluded.status`, e.id, c, date, late ? 'late' : 'present', time)
+      return res.json({ action: 'in', time, status: late ? 'late' : 'present', name: e.name })
+    }
+    if (a.check_out) throw err(400, `You already checked out today at ${a.check_out}`)
+    run('UPDATE hr_attendance SET check_out=? WHERE employee_id=? AND date=?', time, e.id, date)
+    res.json({ action: 'out', time, name: e.name })
   })
 
   // ---- leave ----

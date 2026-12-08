@@ -1,0 +1,59 @@
+import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// A new user can be added as an employee on creation, then checks in and out by scanning the daily office QR.
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const port = 57600 + (process.pid % 1000)
+const BOSS = { email: 'boss@checkin.test', password: 'PlatformPass123' }
+
+test('add employee on user creation, then QR check-in and check-out', async t => {
+  const dbPath = path.join(os.tmpdir(), `estate-centric-checkin-${port}.db`)
+  const child = spawn(process.execPath, ['server/server.js'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, DB_PATH: dbPath, TURSO_DATABASE_URL: '', TURSO_AUTH_TOKEN: '', PORT: String(port), VERCEL: '', PLATFORM_ADMIN_EMAIL: BOSS.email, PLATFORM_ADMIN_PASSWORD: BOSS.password } })
+  t.after(async () => { child.kill(); await sleep(300); for (const f of [dbPath, dbPath + '-wal', dbPath + '-shm']) fs.rmSync(f, { force: true }) })
+  const base = `http://127.0.0.1:${port}/api`
+  for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/health')).ok) break } catch {} await sleep(100) }
+  const call = (m, p, tok, body) => fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...(tok ? auth(tok) : {}) }, body: body && JSON.stringify(body) })
+  const login = async (email, password = 'password123') => sessionFrom(await call('POST', '/login', null, { email, password }))
+  const A = await login('admin@propcentral.local'), boss = await login(BOSS.email, BOSS.password)
+  const acct = (await (await call('GET', '/platform/accounts', boss)).json()).find(a => a.email === 'admin@propcentral.local')
+  assert.equal((await call('POST', `/platform/accounts/${acct.id}/modules`, boss, { modules: ['property', 'hr', 'accounting'] })).status, 200)
+
+  const u = await (await call('POST', '/users', A, { name: 'QR Agent', email: 'qr.agent@example.com', role: 'agent', password: 'Passw0rd12345', add_employee: '1' })).json()
+  const emps = await (await call('GET', '/hr/employees', A)).json()
+  assert.ok(emps.some(e => e.user_id === u.id), 'user was added as an employee')
+  assert.ok((await (await call('POST', '/hr/employees/sync', A, {})).json()).added >= 1, 'sync adds the remaining users')
+
+  const { token } = await (await call('GET', '/hr/qr', A)).json()
+  const Q = await login('qr.agent@example.com', 'Passw0rd12345')
+  assert.equal((await call('POST', '/hr/checkin', Q, { token: 'wrong' })).status, 400)
+  assert.equal((await (await call('POST', '/hr/checkin', Q, { token })).json()).action, 'in')
+  assert.equal((await (await call('POST', '/hr/checkin', Q, { token })).json()).action, 'out')
+  assert.equal((await call('POST', '/hr/checkin', Q, { token })).status, 400, 'third scan is refused')
+
+  // per-user access ticks override the role: an agent given `hr` can open HR, and loses it when unticked
+  assert.equal((await call('GET', '/hr/qr', Q)).status, 403, 'agent role has no HR access by default')
+  assert.equal((await call('PATCH', `/users/${u.id}`, A, { perms: ['hr'] })).status, 200)
+  assert.equal((await call('GET', '/hr/qr', Q)).status, 200, 'ticked hr grants access')
+  assert.equal((await call('PATCH', `/users/${u.id}`, A, { perms: ['no_such_perm'] })).status, 400)
+  assert.equal((await call('PATCH', `/users/${u.id}`, Q, { perms: ['delete'] })).status, 403, 'non-admins cannot hand out access')
+  assert.equal((await call('PATCH', `/users/${u.id}`, A, { perms: null })).status, 200)
+  assert.equal((await call('GET', '/hr/qr', Q)).status, 403, 'reset returns to role defaults')
+
+  // accounting: day book opening balance and net profit per account
+  const bank = await (await call('POST', '/acc/accounts', A, { name: 'Bank', kind: 'bank', opening_balance: 1000 })).json()
+  const day = (n) => new Date(Date.now() + 5 * 3600e3 - n * 864e5).toISOString().slice(0, 10)
+  await call('POST', '/acc/entries', A, { kind: 'income', date: day(40), account_id: bank.id, category: 'Other income', amount: 500 })
+  await call('POST', '/acc/entries', A, { kind: 'expense', date: day(0), account_id: bank.id, category: 'Rent', amount: 200 })
+  const led = await (await call('GET', `/acc/entries?from=${day(1)}&to=${day(0)}&account=${bank.id}`, A)).json()
+  assert.equal(led.opening, 1500, 'opening = opening balance + earlier entries')
+  const sum = await (await call('GET', `/acc/summary?from=${day(1)}&to=${day(0)}`, A)).json()
+  assert.deepEqual(sum.by_account.find(a => a.id === bank.id), { id: bank.id, name: 'Bank', kind: 'bank', income: 0, expense: 200, net: -200 })
+})

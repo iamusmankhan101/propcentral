@@ -8,6 +8,20 @@ import { WaSettings } from './WhatsApp.jsx'
 import { PhoneCallsSettings } from './PhoneCalls.jsx'
 
 
+// Ticks for what one user may do. Starts from their role's defaults; any change saves a personal list.
+const roleDefaults = (roleData, role) => Object.entries(roleData?.permissions || {}).filter(([, rs]) => rs.includes(role)).map(([k]) => k)
+function PermChecks({ roleData, role, value, onChange }) {
+  const keys = Object.keys(roleData?.permissions || {})
+  const on = value ?? roleDefaults(roleData, role)
+  const toggle = k => onChange(on.includes(k) ? on.filter(x => x !== k) : [...on, k])
+  return (
+    <fieldset className="perm-checks">
+      <legend>Access {value ? <button type="button" className="link" onClick={() => onChange(null)}>Reset to role defaults</button> : <small className="muted">(role defaults)</small>}</legend>
+      {keys.map(k => <label key={k}><input type="checkbox" checked={on.includes(k)} onChange={() => toggle(k)} /> {k.replaceAll('_', ' ')}</label>)}
+    </fieldset>
+  )
+}
+
 export function Users() {
   const m = useMeta()
   const [users, reload] = useApi('/users')
@@ -22,6 +36,7 @@ export function Users() {
     return () => clearTimeout(timer)
   }, [msg])
   const [expanded, setExpanded] = useState(null)
+  const [newRole, setNewRole] = useState('agent'), [newPerms, setNewPerms] = useState(null)
   const [tab, setTab] = useState('directory')
   const teams = m.teams.map(t => [t.id, t.name]), branches = m.branches.map(b => [b.id, b.name])
   const isPlatform = m.me.role === 'platform'
@@ -44,6 +59,7 @@ export function Users() {
       return
     }
     const body = formData(e)
+    if (!isPlatform && newPerms) body.perms = newPerms
     run(async () => {
       try {
         if (isPlatform) {
@@ -57,7 +73,7 @@ export function Users() {
           setInviteDetails({ name: body.name, email: body.email, emailSent: r.email_sent, expiresAt: r.expires_at })
           setMsg(`${body.name} added. ${r.email_sent ? 'An invitation was emailed.' : 'Email is not configured, so share the link below.'}`)
         }
-        form.reset(); setShowCreate(false); reload(); m.reloadMeta()
+        form.reset(); setNewPerms(null); setNewRole('agent'); setShowCreate(false); reload(); m.reloadMeta()
       } catch (createError) {
         focusCreateField(form, createError.message)
         throw createError
@@ -131,9 +147,10 @@ export function Users() {
             <tr key={u.id} className={u.active ? '' : 'muted'}>
               <td>{u.name}<small><br />{u.phone}</small></td><td>{u.email}</td>
               <td>
-                <Select value={u.role} onChange={e => patch(u, { role: e.target.value })} options={m.roles.map(r => [r.key, r.label])} blank={null} />
-                <button className="ghost" type="button" onClick={() => setExpanded(expanded === u.id ? null : u.id)}>{expanded === u.id ? 'Hide permissions' : 'View permissions'}</button>
-                {expanded === u.id && <small className="muted permission-list">{(roleData?.permissions && Object.entries(roleData.permissions).filter(([, roles]) => roles.includes(u.role)).map(([key]) => key.replaceAll('_', ' ')).join(', ')) || 'No permissions assigned'}</small>}
+                <Select value={u.role} onChange={e => patch(u, { role: e.target.value, perms: null })} options={m.roles.map(r => [r.key, r.label])} blank={null} />
+                <button className="ghost" type="button" onClick={() => setExpanded(expanded === u.id ? null : u.id)}>{expanded === u.id ? 'Hide access' : u.perms ? 'Edit access (custom)' : 'Edit access'}</button>
+                {expanded === u.id && (u.owner_id == null ? <small className="muted">Main account: always full access</small>
+                  : roleData && <PermChecks roleData={roleData} role={u.role} value={u.perms ? JSON.parse(u.perms) : null} onChange={perms => patch(u, { perms })} />)}
               </td>
               <td><Select value={u.team_id ?? ''} onChange={e => patch(u, { team_id: e.target.value || null })} options={teams} blank="—" /></td>
               <td><Select value={u.branch_id ?? ''} onChange={e => patch(u, { branch_id: e.target.value || null })} options={branches} blank="—" /></td>
@@ -178,8 +195,8 @@ export function Users() {
               <label>{isPlatform ? 'Company / admin name' : 'Full name'}<input name="name" placeholder={isPlatform ? 'e.g. Apex Real Estate' : 'e.g. Sarah Ahmed'} required autoFocus /></label>
               <label>{isPlatform ? 'Admin email' : 'Work email'}<input name="email" type="email" placeholder="name@company.com" required /></label>
               <label>Phone <small className="muted">Optional</small><input name="phone" placeholder="03xx xxxxxxx" /></label>
-              {isPlatform ? <label>Plan<Select name="plan" options={PLANS.map(p => [p.id, `${p.name} (PKR ${p.monthly.toLocaleString('en-PK')}/mo)`])} defaultValue="solo" blank={null} /></label> : <label>Role<Select name="role" options={m.roles.map(r => [r.key, r.label])} defaultValue="agent" blank={null} /></label>}
-              {!isPlatform && <><label>Team<Select name="team_id" options={teams} blank="No team" /></label><label>Branch<Select name="branch_id" options={branches} blank="No branch" /></label><label className="invite-password">Password <small className="muted">Optional — leave blank to let them set it</small><input name="password" type="password" minLength="10" maxLength="200" placeholder="Leave blank for secure invite" /></label></>}
+              {isPlatform ? <label>Plan<Select name="plan" options={PLANS.map(p => [p.id, `${p.name} (PKR ${p.monthly.toLocaleString('en-PK')}/mo)`])} defaultValue="solo" blank={null} /></label> : <label>Role<Select name="role" options={m.roles.map(r => [r.key, r.label])} value={newRole} onChange={e => { setNewRole(e.target.value); setNewPerms(null) }} blank={null} /></label>}
+              {!isPlatform && <><label>Team<Select name="team_id" options={teams} blank="No team" /></label><label>Branch<Select name="branch_id" options={branches} blank="No branch" /></label><label className="invite-password">Password <small className="muted">Optional — leave blank to let them set it</small><input name="password" type="password" minLength="10" maxLength="200" placeholder="Leave blank for secure invite" /></label>{(m.me.modules || []).includes('hr') && <label className="row"><input type="checkbox" name="add_employee" value="1" defaultChecked /> Also add as HR employee</label>}{roleData && <PermChecks roleData={roleData} role={newRole} value={newPerms} onChange={setNewPerms} />}</>}
             </div>
             <div className="invite-form-actions"><button disabled={busy}>{isPlatform ? 'Create workspace & get setup link' : 'Send invitation'}</button><span className="muted"><Icon name="lock" size={13} /> Secure one-time link · expires in 30 minutes</span></div>
           </div>
@@ -246,9 +263,9 @@ const HELP = {
 const SECTIONS = [
   ['profile', 'Profile', 'users'], ['security', 'Privacy & security', 'key'],
   ['facebook', 'Facebook & Instagram', 'inbox', 'admin'], ['website', 'Website forms & API', 'arrow', 'admin'], ['maps', 'Maps', 'map', 'admin'], ['reports', 'Email reports', 'mail', 'settings'],
-  ['leads', 'Leads & pipeline', 'leads', 'settings'], ['assignment', 'Assignment & SLA', 'clock', 'settings'], ['visits', 'Site visits', 'visits', 'settings'],
+  ['leads', 'Leads & pipeline', 'leads', 'settings'], ['assignment', 'Assignment & SLA', 'clock', 'settings'],
   ['inventory', 'Inventory & listings', 'building', 'settings'], ['properties', 'Properties & leases', 'key', 'settings'], ['sales', 'Commission', 'percent', 'settings'], ['permissions', 'Roles & permissions', 'audit', 'admin'],
-  ['modules', 'Company modules', 'layers', 'admin'], ['brand', 'Letterhead & receipts', 'audit', 'settings'], ['whatsapp', 'WhatsApp', 'inbox', 'settings'], ['phonecalls', 'Phone calls', 'visits', 'settings'],
+  ['brand', 'Letterhead & receipts', 'audit', 'settings'],
 ]
 const GROUPS = ['Account', 'Integrations', 'Company']
 const groupOf = k => (['profile', 'security'].includes(k) ? 'Account' : ['facebook', 'website', 'maps', 'reports'].includes(k) ? 'Integrations' : 'Company')
@@ -299,7 +316,7 @@ export function Settings({ query = '' }) {
       </div>
       <div className="settings-body">
         <h2>{title}</h2>
-        {tab === 'profile' && <Profile />}
+        {tab === 'profile' && <><Profile />{m.can('settings') && <><h3 className="settings-subhead">Company details</h3><BrandSettings /></>}</>}
         {tab === 'security' && <Security />}
         {tab === 'facebook' && <Facebook />}
         {tab === 'website' && <WebsiteForms />}
@@ -348,8 +365,13 @@ function AssignmentControls({ settings, onSaved }) {
     <button onClick={save} disabled={busy || (enabled && method === 'agent' && !agentId)}>{busy ? 'Saving…' : 'Save assignment settings'}</button>
   </div>
 }
-const SettingField = ({ k, v, onSaved }) => typeof v === 'number' ? <NumberEditor k={k} v={v} onSaved={onSaved} />
-  : Array.isArray(v) && v.every(x => typeof x === 'string') ? <ListEditor k={k} v={v} onSaved={onSaved} /> : <SettingEditor k={k} v={v} onSaved={onSaved} />
+// Raw JSON editors are for the platform admin only; company users get the simple number and list editors.
+const SettingField = ({ k, v, onSaved }) => {
+  const m = useMeta()
+  return typeof v === 'number' ? <NumberEditor k={k} v={v} onSaved={onSaved} />
+    : Array.isArray(v) && v.every(x => typeof x === 'string') ? <ListEditor k={k} v={v} onSaved={onSaved} />
+    : m.me.role === 'platform' ? <SettingEditor k={k} v={v} onSaved={onSaved} /> : null
+}
 
 const putSetting = (k, value) => api('/settings/' + k, { method: 'PUT', body: { value } })
 

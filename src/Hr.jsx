@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import QRCode from 'qrcode'
 import { api, useApi, useMeta, useAction, formData } from './api.js'
 import { Select } from './Leads.jsx'
 import { Letterhead } from './Brand.jsx'
@@ -84,6 +85,7 @@ export function Employees() {
   const { run, error: err2 } = useAction()
   const canPay = m.can('payroll')
   const done = () => { setEdit(null); reload() }
+  const sync = () => run(async () => { const r = await api('/hr/employees/sync', { body: {} }); alert(r.added ? `${r.added} user(s) added as employees` : 'Every CRM user is already an employee'); reload() })
   const leave = e => { if (confirm(`Mark ${e.name} as left? They stay in past payrolls.`)) run(async () => { await api('/hr/employees/' + e.id, { method: 'PATCH', body: { status: 'left' } }); reload() }) }
   const back = e => run(async () => { await api('/hr/employees/' + e.id, { method: 'PATCH', body: { status: 'active' } }); reload() })
   return (
@@ -94,6 +96,7 @@ export function Employees() {
           <h3>Employees {rows && <span className="count">{rows.length}</span>}</h3>
           <div className="row">
             <label className="row"><input type="checkbox" checked={all} onChange={x => setAll(x.target.checked)} /> Show former staff</label>
+            <button className="ghost" onClick={sync}>Add all CRM users</button>
             <button onClick={() => setEdit({})}>+ New employee</button>
           </div>
         </div>
@@ -135,13 +138,16 @@ export function Attendance() {
     run(async () => { await api('/hr/attendance', { body: { date, rows } }); setEdits({}); setOk(true); reload() })
   }
   const pick = e => { setDate(e.target.value); setEdits({}); setOk(false) }
+  const [qr, setQr] = useState(false)
   return (
     <section>
+      {qr && <CheckinQr onClose={() => { setQr(false); reload() }} />}
       <div className="card scroll">
         <div className="row between">
           <h3>Attendance</h3>
           <div className="row">
             <input type="date" value={date} max={todayStr()} onChange={pick} />
+            <button className="ghost" onClick={() => setQr(true)}>Show check-in QR</button>
             <button className="ghost" onClick={() => markAll('present')} disabled={!d}>Mark all present</button>
             <button onClick={save} disabled={busy || !Object.keys(edits).length}>Save</button>
             {ok && <span className="ok">Saved</span>}
@@ -166,6 +172,36 @@ export function Attendance() {
         </table>
         <p className="muted"><small>Days with no attendance mark count as present when payroll is calculated.</small></p>
       </div>
+    </section>
+  )
+}
+
+// Shown on an office screen; staff scan it with their phone camera to check in (first scan) and out (second scan).
+function CheckinQr({ onClose }) {
+  const [d, , error] = useApi('/hr/qr')
+  const [img, setImg] = useState('')
+  useEffect(() => { if (d) QRCode.toDataURL(`${location.origin}/#/checkin?t=${d.token}`, { width: 320, margin: 1 }).then(setImg) }, [d])
+  return (
+    <div className="card qr-card">
+      <div className="row between"><h3>Scan to check in / out</h3><button className="ghost" onClick={onClose}>Close</button></div>
+      {error && <p className="error">{error}</p>}
+      {img && <img src={img} alt="Attendance QR code" width="320" height="320" />}
+      <p className="muted"><small>Valid for {d?.date}. A new code is made each day. Staff must be logged in and added as employees.</small></p>
+    </div>
+  )
+}
+
+// Opened by scanning the office QR: records check-in, or check-out on a second scan.
+export function CheckIn({ query }) {
+  const token = new URLSearchParams(query).get('t')
+  const [r, setR] = useState(null), [error, setError] = useState('')
+  useEffect(() => { if (token) api('/hr/checkin', { body: { token } }).then(setR, e => setError(e.message)) }, [token])
+  return (
+    <section className="card qr-card">
+      {!token ? <p className="error">Scan the attendance QR code shown in the office.</p>
+        : error ? <p className="error">{error}</p>
+        : !r ? <p className="muted">Recording attendance…</p>
+        : <><h2>{r.action === 'in' ? 'Checked in' : 'Checked out'} at {r.time}</h2><p>{r.name}{r.status === 'late' && <> · <b>marked late</b></>}</p></>}
     </section>
   )
 }

@@ -80,15 +80,15 @@ export function AccOverview() {
   )
 }
 
-function EntryForm({ meta, onDone }) {
-  const [kind, setKind] = useState('expense')
+function EntryForm({ meta, kind: fixed, onDone }) {
+  const [kind, setKind] = useState(fixed || 'expense')
   const { run, error, busy } = useAction()
   const save = e => { const form = e.target, body = { ...formData(e), kind }; run(async () => { await api('/acc/entries', { body }); form.reset(); onDone() }) }
   const accounts = meta.accounts.map(a => [a.id, a.name])
   return (
     <form className="card grid" onSubmit={save}>
-      <h3 className="wide">Add entry</h3>
-      <div className="seg wide">{['expense', 'income', 'transfer'].map(k => <button type="button" key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{label(k)}</button>)}</div>
+      <h3 className="wide">{fixed === 'income' ? 'Add income' : fixed === 'expense' ? 'Add expense' : 'Add entry'}</h3>
+      {!fixed && <div className="seg wide">{['expense', 'income', 'transfer'].map(k => <button type="button" key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{label(k)}</button>)}</div>}
       <label>Date<input type="date" name="date" defaultValue={todayStr()} max={todayStr()} required /></label>
       <label>Amount (PKR)<input type="number" min="1" name="amount" required /></label>
       <label>{kind === 'transfer' ? 'From account' : 'Account'}<Select name="account_id" required options={accounts} /></label>
@@ -104,52 +104,178 @@ function EntryForm({ meta, onDone }) {
   )
 }
 
-export function AccLedger() {
+function EntryList({ kind }) { // Income or Expenses page: one kind, with category totals and an add form
   const [r, setR] = useState({ from: monthStart(), to: todayStr() })
-  const [f, setF] = useState({ kind: '', account: '', q: '' })
+  const [q, setQ] = useState('')
   const [meta, reloadMeta] = useApi('/acc/meta')
-  const qs = `from=${r.from}&to=${r.to}&kind=${f.kind}&account=${f.account}&q=${encodeURIComponent(f.q)}`
-  const [d, reload, error] = useApi('/acc/entries?' + qs)
+  const [d, reload, error] = useApi(`/acc/entries?from=${r.from}&to=${r.to}&kind=${kind}&q=${encodeURIComponent(q)}`)
   const [open, setOpen] = useState(false)
   const { run, error: err2 } = useAction()
   const done = () => { reload(); reloadMeta() }
   const voidIt = e => { const note = prompt('Reason for voiding this entry?'); if (note) run(async () => { await api(`/acc/entries/${e.id}/void`, { body: { note } }); done() }) }
-  const csv = () => {
-    const rows = [['Date', 'Type', 'Account', 'Category', 'Party', 'Amount', 'Reference', 'Note', 'Source', 'Voided'], ...d.rows.map(e => [e.date, e.kind, e.account_name + (e.to_account_name ? ' > ' + e.to_account_name : ''), e.category, e.party, e.amount, e.ref, e.note, e.source, e.voided_at ? 'yes' : ''])]
-    const text = rows.map(x => x.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
-    Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: `ledger-${r.from}-${r.to}.csv` }).click()
-  }
-  const sign = e => (e.kind === 'income' ? '+' : e.kind === 'expense' ? '−' : '↔')
+  const live = d?.rows.filter(e => !e.voided_at) || []
+  const total = live.reduce((s, e) => s + e.amount, 0)
+  const byCat = Object.entries(live.reduce((m, e) => ({ ...m, [e.category]: (m[e.category] || 0) + e.amount }), {})).sort((a, b) => b[1] - a[1])
+  const color = kind === 'income' ? '#147d52' : '#b42318'
   return (
     <section>
-      {open && meta && (meta.accounts.length ? <EntryForm meta={meta} onDone={() => { setOpen(false); done() }} /> : <p className="card">Add a cash or bank account first: <a href="#/accounting/accounts">Accounts</a>.</p>)}
+      {open && meta && (meta.accounts.length ? <EntryForm meta={meta} kind={kind} onDone={() => { setOpen(false); done() }} /> : <p className="card">Add a cash or bank account first: <a href="#/accounting/accounts">Bank &amp; cash</a>.</p>)}
+      <div className="row between">
+        <Range {...r} set={setR} />
+        <button onClick={() => setOpen(!open)}>{open ? 'Close' : kind === 'income' ? '+ Add income' : '+ Add expense'}</button>
+      </div>
+      <div className="cards">
+        <div className="card"><small className="muted">Total {kind}</small><h2 style={{ color }}>{rs(total)}</h2><small className="muted">{live.length} entries</small></div>
+        {byCat.slice(0, 3).map(([c, n]) => <div className="card" key={c}><small className="muted">{c}</small><h2>{rs(n)}</h2><small className="muted">{total ? Math.round(n / total * 100) : 0}% of total</small></div>)}
+      </div>
       <div className="card scroll">
-        <div className="row between">
-          <h3>Ledger {d && <span className="count">{d.rows.length}</span>}</h3>
-          <div className="row"><button className="ghost" onClick={csv} disabled={!d?.rows.length}>Export CSV</button><button onClick={() => setOpen(!open)}>{open ? 'Close' : '+ Add entry'}</button></div>
-        </div>
-        <div className="row">
-          <Range {...r} set={setR} />
-          <Select value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })} options={[['income', 'Income'], ['expense', 'Expense'], ['transfer', 'Transfer']]} blank="All types" />
-          <Select value={f.account} onChange={e => setF({ ...f, account: e.target.value })} options={(meta?.accounts || []).map(a => [a.id, a.name])} blank="All accounts" />
-          <input placeholder="Search party, note, category" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} />
-        </div>
+        <div className="row between"><h3>{kind === 'income' ? 'Income' : 'Expenses'} {d && <span className="count">{d.rows.length}</span>}</h3><input placeholder="Search party, note, category" value={q} onChange={e => setQ(e.target.value)} /></div>
         {(error || err2) && <p className="error">{error || err2}</p>}
         <table>
-          <thead><tr><th>Date</th><th>Details</th><th>Account</th><th>Amount</th><th></th></tr></thead>
+          <thead><tr><th>Date</th><th>Category</th><th>{kind === 'income' ? 'Received from' : 'Paid to'}</th><th>Account</th><th>Amount</th><th></th></tr></thead>
           <tbody>
             {d?.rows.map(e => (
               <tr key={e.id} className={e.voided_at ? 'muted' : ''} style={e.voided_at ? { textDecoration: 'line-through' } : null}>
                 <td className="nowrap">{e.date}</td>
-                <td><b>{e.category || 'Transfer'}</b>{e.party && ` · ${e.party}`}<small className="muted"><br />{[e.note, e.ref, SOURCE[e.source]].filter(Boolean).join(' · ')}</small></td>
-                <td>{e.account_name}{e.to_account_name && ` → ${e.to_account_name}`}</td>
-                <td className="nowrap" style={{ color: e.kind === 'income' ? '#147d52' : e.kind === 'expense' ? '#b42318' : undefined }}><b>{sign(e)} {rs(e.amount)}</b></td>
+                <td><b>{e.category}</b><small className="muted"><br />{[e.note, e.ref, SOURCE[e.source]].filter(Boolean).join(' · ')}</small></td>
+                <td>{e.party || '—'}</td><td>{e.account_name}</td>
+                <td className="nowrap" style={{ color }}><b>{rs(e.amount)}</b></td>
                 <td>{!e.voided_at && <button className="ghost" onClick={() => voidIt(e)}>Void</button>}</td>
               </tr>
             ))}
-            {d?.rows.length === 0 && <tr><td colSpan="5" className="muted">No entries in this period.</td></tr>}
+            {d?.rows.length === 0 && <tr><td colSpan="6" className="muted">Nothing in this period.</td></tr>}
           </tbody>
         </table>
+      </div>
+    </section>
+  )
+}
+export const AccIncome = () => <EntryList kind="income" />
+export const AccExpenses = () => <EntryList kind="expense" />
+
+// Net profit = income − expenses for the period, by category and by cash/bank account (Salon Central's Net Profit tab).
+export function AccProfit() {
+  const [r, setR] = useState({ from: monthStart(), to: todayStr() })
+  const [d, , error] = useApi(`/acc/summary?from=${r.from}&to=${r.to}`)
+  if (error) return <p className="error">{error}</p>
+  if (!d) return <p className="muted pad">Loading…</p>
+  const margin = d.income_total ? Math.round(d.net / d.income_total * 1000) / 10 : 0
+  const bars = (rows, total, color) => rows.length ? rows.map(x => (
+    <div key={x.category} className="pl-bar">
+      <div className="row between"><span>{x.category}</span><b>{rs(x.amount)} <small className="muted">{total ? Math.round(x.amount / total * 100) : 0}%</small></b></div>
+      <div className="pl-track"><div style={{ width: `${total ? x.amount / total * 100 : 0}%`, background: color }} /></div>
+    </div>
+  )) : <p className="muted">Nothing in this period.</p>
+  return (
+    <section>
+      <Range {...r} set={setR} />
+      <div className="cards">
+        <div className="card"><small className="muted">Income</small><h2 style={{ color: '#147d52' }}>{rs(d.income_total)}</h2></div>
+        <div className="card"><small className="muted">Expenses</small><h2 style={{ color: '#b42318' }}>{rs(d.expense_total)}</h2></div>
+        <div className="card"><small className="muted">Net profit</small><h2 style={{ color: d.net < 0 ? '#b42318' : '#147d52' }}>{rs(d.net)}</h2><small className="muted">{margin}% margin</small></div>
+      </div>
+      <div className="grid2">
+        <div className="card"><h3>Income by category</h3>{bars(d.income, d.income_total, '#147d52')}</div>
+        <div className="card"><h3>Expenses by category</h3>{bars(d.expense, d.expense_total, '#f56a0a')}</div>
+      </div>
+      <div className="card scroll">
+        <h3>Net profit by account</h3>
+        <table>
+          <thead><tr><th>Account</th><th>Money in</th><th>Money out</th><th>Net</th></tr></thead>
+          <tbody>{d.by_account.map(a => <tr key={a.id}><td>{a.name} <small className="muted">{label(a.kind)}</small></td><td style={{ color: '#147d52' }}>{rs(a.income)}</td><td style={{ color: '#b42318' }}>{rs(a.expense)}</td><td><b style={{ color: a.net < 0 ? '#b42318' : undefined }}>{rs(a.net)}</b></td></tr>)}</tbody>
+        </table>
+      </div>
+      <div className="card"><h3>Last 6 months <small className="muted">green income · orange expense</small></h3><Bars months={d.months} /></div>
+    </section>
+  )
+}
+
+// Day book (Salon Central style): opening balance, then each day's entries with money in, money out and a running balance,
+// a closing line per day and per month, and a total. One account shows its own book; "all accounts" shows the whole business.
+export function AccLedger() {
+  const [r, setR] = useState({ from: monthStart(), to: todayStr() })
+  const [f, setF] = useState({ flow: '', account: '', q: '' })
+  const [meta, reloadMeta] = useApi('/acc/meta')
+  const [d, reload, error] = useApi(`/acc/entries?from=${r.from}&to=${r.to}&account=${f.account}&q=${encodeURIComponent(f.q)}`)
+  const [open, setOpen] = useState(false)
+  const { run, error: err2 } = useAction()
+  const done = () => { reload(); reloadMeta() }
+  const voidIt = e => { const note = prompt('Reason for voiding this entry?'); if (note) run(async () => { await api(`/acc/entries/${e.id}/void`, { body: { note } }); done() }) }
+  const acc = +f.account || 0
+  // what an entry does to the book being viewed: transfers only count when one side is outside it
+  const flowOf = e => {
+    if (e.voided_at) return [0, 0]
+    if (e.kind === 'income') return [e.amount, 0]
+    if (e.kind === 'expense') return [0, e.amount]
+    if (!acc) return [0, 0]
+    return e.to_account_id === acc ? [e.amount, 0] : [0, e.amount]
+  }
+  const book = []
+  let bal = d?.opening || 0
+  for (const e of [...(d?.rows || [])].reverse()) { const [inn, out] = flowOf(e); bal += inn - out; book.push({ ...e, inn, out, balance: bal }) }
+  const shown = book.filter(e => !f.flow || (f.flow === 'in' ? e.inn : e.out))
+  const days = [], months = []
+  for (const e of shown) {
+    const m = e.date.slice(0, 7)
+    if (months.at(-1)?.key !== m) months.push({ key: m, inn: 0, out: 0, close: 0 })
+    if (days.at(-1)?.date !== e.date) days.push({ date: e.date, month: m, rows: [], inn: 0, out: 0, close: 0 })
+    const day = days.at(-1), mo = months.at(-1)
+    day.rows.push(e); day.inn += e.inn; day.out += e.out; day.close = e.balance
+    mo.inn += e.inn; mo.out += e.out; mo.close = e.balance
+  }
+  const totIn = shown.reduce((s, e) => s + e.inn, 0), totOut = shown.reduce((s, e) => s + e.out, 0)
+  const closing = book.at(-1)?.balance ?? d?.opening ?? 0
+  const bookName = acc ? meta?.accounts.find(a => a.id === acc)?.name || 'Account' : 'Day book'
+  const desc = e => (e.kind === 'transfer' ? `Transfer ${e.account_name} → ${e.to_account_name}` : e.party || e.category)
+  const det = e => [e.kind !== 'transfer' && e.category, e.note, e.ref, SOURCE[e.source]].filter(Boolean).join(' · ')
+  const excel = async () => {
+    const XLSX = await import('xlsx')
+    const sheet = [{ Date: r.from, Description: 'Opening balance', Details: '', 'Money In': '', 'Money Out': '', Balance: d.opening },
+      ...shown.map(e => ({ Date: e.date, Description: desc(e), Details: det(e), 'Money In': e.inn || '', 'Money Out': e.out || '', Balance: e.balance })),
+      { Date: r.to, Description: 'Total balance', Details: '', 'Money In': totIn, 'Money Out': totOut, Balance: closing }]
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet), 'Ledger')
+    XLSX.writeFile(wb, `ledger-${bookName.replace(/\W+/g, '-')}-${r.from}-to-${r.to}.xlsx`)
+  }
+  const money = n => (n ? rs(n) : '')
+  return (
+    <section>
+      {open && meta && (meta.accounts.length ? <EntryForm meta={meta} onDone={() => { setOpen(false); done() }} /> : <p className="card">Add a cash or bank account first: <a href="#/accounting/accounts">Bank &amp; cash</a>.</p>)}
+      <div className="card ledger-book">
+        <div className="row between no-print">
+          <h3>{bookName} <small className="muted">{r.from} → {r.to} · {shown.length} entries</small></h3>
+          <div className="row"><button className="ghost" onClick={excel} disabled={!d}>Excel</button><button className="ghost" onClick={() => print()}>PDF</button><button onClick={() => setOpen(!open)}>{open ? 'Close' : '+ Add entry'}</button></div>
+        </div>
+        <div className="row no-print">
+          <Range {...r} set={setR} />
+          <Select value={f.account} onChange={e => setF({ ...f, account: e.target.value })} options={(meta?.accounts || []).map(a => [a.id, a.name])} blank="All accounts" />
+          <Select value={f.flow} onChange={e => setF({ ...f, flow: e.target.value })} options={[['in', 'Money in'], ['out', 'Money out']]} blank="In & out" />
+          <input placeholder="Search party, note, category" value={f.q} onChange={e => setF({ ...f, q: e.target.value })} />
+        </div>
+        {(error || err2) && <p className="error">{error || err2}</p>}
+        <div className="scroll">
+          <table className="ledger-table">
+            <thead><tr><th>Date</th><th>Description</th><th>Details</th><th className="num">Money in</th><th className="num">Money out</th><th className="num">Balance</th><th className="no-print"></th></tr></thead>
+            <tbody>
+              <tr className="ledger-edge"><td>{r.from}</td><td>Opening balance</td><td /><td /><td /><td className="num">{rs(d?.opening)}</td><td className="no-print" /></tr>
+              {months.map(mo => [
+                <tr key={mo.key} className="ledger-month"><td colSpan="7">{new Date(mo.key + '-01T12:00:00').toLocaleString('en-GB', { month: 'long', year: 'numeric' })}</td></tr>,
+                ...days.filter(x => x.month === mo.key).flatMap(day => [
+                  ...day.rows.map(e => (
+                    <tr key={e.id} className={e.voided_at ? 'muted voided' : ''}>
+                      <td className="nowrap">{e.date}</td><td><b>{desc(e)}</b></td><td><small className="muted">{det(e)}</small></td>
+                      <td className="num in">{money(e.inn)}</td><td className="num out">{money(e.out)}</td><td className="num"><b>{rs(e.balance)}</b></td>
+                      <td className="no-print">{!e.voided_at && <button className="ghost" onClick={() => voidIt(e)}>Void</button>}</td>
+                    </tr>)),
+                  <tr key={'d' + day.date} className="ledger-day"><td /><td>Closing · {day.date}</td><td /><td className="num in">{money(day.inn)}</td><td className="num out">{money(day.out)}</td><td className="num">{rs(day.close)}</td><td className="no-print" /></tr>,
+                ]),
+                <tr key={'m' + mo.key} className="ledger-edge"><td /><td>Month closing balance</td><td /><td className="num in">{rs(mo.inn)}</td><td className="num out">{rs(mo.out)}</td><td className="num">{rs(mo.close)}</td><td className="no-print" /></tr>,
+              ])}
+              {d && shown.length === 0 && <tr><td colSpan="7" className="muted">No entries in this period.</td></tr>}
+              <tr className="ledger-edge"><td>{r.to}</td><td>Total balance</td><td /><td className="num in">{rs(totIn)}</td><td className="num out">{rs(totOut)}</td><td className="num">{rs(closing)}</td><td className="no-print" /></tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="muted"><small>Balance is the opening balance plus money in minus money out. Voided entries are struck through and don't count. Transfers between your own accounts only show when you view a single account.</small></p>
       </div>
     </section>
   )

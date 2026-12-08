@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computePay } from './hr.js'
+import { computePay, addMinutes } from './hr.js'
 
 const days = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`) // Nov 2026: 5 Sundays (1,8,15,22,29) => 25 working days
 const emp = { pay_type: 'salary', base_salary: 52000, allowance: 3000 }
@@ -36,4 +36,9 @@ test('daily staff are paid from attendance and custom weekly offs', () => {
   assert.equal(p.paid_days, 3.5)
   assert.equal(p.base, 7000)
   assert.equal(p.net, 7000)
+})
+test('late threshold: shift start plus grace minutes', () => {
+  assert.equal(addMinutes('09:00', 15), '09:15')
+  assert.equal(addMinutes('09:50', 15), '10:05')
+  assert.equal(addMinutes('23:50', 30), '23:59')
 })
