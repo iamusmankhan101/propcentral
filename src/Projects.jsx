@@ -44,15 +44,15 @@ export default function Projects() {
     run(async () => { await api('/projects/' + p.id, { method: 'DELETE', body: { confirm: p.name } }); reload(); m.reloadMeta() })
   }
   return (
-    <section>
+    <section className="projects-page">
       {error && <p className="error">{error}</p>}
       <div className="project-cards">
         {rows?.map(p => {
           const total = Object.values(p.counts).reduce((s, n) => s + n, 0)
           return (
             <a key={p.id} className="card project-card" href={'#/projects/' + p.id}>
-              <div className="row between"><h3>{p.name}</h3><span className="count">{p.kind}</span></div>
-              <p className="muted">{p.city || '—'} · {total} units · 1 marla = {p.marla_sqft} sq ft</p>
+              <div className="project-card-top"><span className="project-mark">{p.name.slice(0, 1).toUpperCase()}</span><div><h3>{p.name}</h3><p className="muted">{p.city || 'Location not set'}</p></div><span className="count">{p.kind}</span></div>
+              <p className="project-meta">{total} units <span>·</span> 1 marla = {p.marla_sqft} sq ft</p>
               <div className="stack" role="img" aria-label={m.settings.unit_statuses.map(s => `${s} ${p.counts[s] || 0}`).join(', ')}>
                 {m.settings.unit_statuses.filter(s => p.counts[s]).map(s => <i key={s} className={cls(s)} style={{ flex: p.counts[s] }} />)}
               </div>
@@ -109,8 +109,8 @@ export function Project({ id }) {
     : unitId ? <UnitPanel id={unitId} key={unitId} onChange={reload} onDeleted={() => { setUnitId(null); reload() }} /> : null
 
   return (
-    <section>
-      <div className="row between">
+    <section className="project-detail">
+      <div className="row between project-detail-head">
         <div>
           <a href="#/projects" className="muted">← All projects</a>
           <h2>{p.name} <span className="count">{p.kind}</span></h2>
@@ -121,6 +121,13 @@ export function Project({ id }) {
             mapRef={view === 'map' && plotRef && !units.some(u => u.map_ref === plotRef) ? plotRef : null} />}
           <div className="seg">{tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
         </div>
+      </div>
+
+      <div className="project-kpis">
+        <div><small>Total units</small><b>{units.length}</b><span>Inventory</span></div>
+        <div><small>Available</small><b className="ok">{counts.Available || 0}</b><span>Ready to sell</span></div>
+        <div><small>On hold</small><b className="warn">{counts['On Hold'] || 0}</b><span>Reserved temporarily</span></div>
+        <div><small>Booked / sold</small><b>{(counts.Booked || 0) + (counts.Sold || 0)}</b><span>{counts.Sold || 0} sold</span></div>
       </div>
 
       {labels && <BarcodeSheet p={p} units={shown} onClose={() => setLabels(false)} />}

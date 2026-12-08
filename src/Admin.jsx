@@ -34,9 +34,14 @@ export function Users() {
         // If admin left password blank, generate a random one — they'll use the reset link to set their own
         if (!body.password) body.password = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + 'Aa1!'
         const { id } = await api('/users', { body })
-        const r = await api(`/users/${id}/invite`, { body: {} })
-        setResetLink(r.invite_url)
-        setMsg(`${body.name} added. ${r.email_sent ? 'An invitation was emailed.' : 'Email is not configured, so share the link below.'}`)
+        try {
+          const r = await api(`/users/${id}/invite`, { body: {} })
+          setResetLink(r.invite_url)
+          setMsg(`${body.name} added. ${r.email_sent ? 'An invitation was emailed.' : 'Email is not configured, so share the link below.'}`)
+        } catch (inviteError) {
+          setMsg(`${body.name} was added, but the invitation link could not be generated. Use Invite link in the user row to retry.`)
+          setError(inviteError.message)
+        }
       }
       form.reset(); setShowCreate(false); reload(); m.reloadMeta()
     })

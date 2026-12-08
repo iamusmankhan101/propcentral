@@ -1785,9 +1785,17 @@ app.get('/api/users/performance', guard('manage_users'), (req, res) => {
 })
 app.post('/api/users', guard('manage_users'), (req, res) => {
   const f = pick(req.body, USER_FIELDS)
+  f.name = typeof f.name === 'string' ? f.name.trim() : f.name
+  f.email = typeof f.email === 'string' ? f.email.trim().toLowerCase() : f.email
+  for (const key of ['team_id', 'branch_id', 'max_open', 'available', 'commission_rate', 'extension']) {
+    if (f[key] === '') f[key] = null
+  }
   checkRate(f); checkRole(f, req.user)
   const pass = typeof req.body.password === 'string' ? req.body.password : ''
   if (!f.name || !f.email || !f.role) throw err(400, 'Name, email and role are required')
+  if (f.name.length > 80) throw err(400, 'Name is too long')
+  if (f.email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) throw err(400, 'Enter a valid email address')
+  if (one('SELECT 1 FROM users WHERE lower(email)=?', f.email)) throw err(400, 'An account with that email already exists')
   const setupPass = pass || crypto.randomBytes(24).toString('base64url') + 'Aa1!'
   const problem = L.passwordProblem(setupPass)
   if (problem) throw err(400, problem)
