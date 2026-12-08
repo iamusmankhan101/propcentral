@@ -1796,7 +1796,15 @@ app.post('/api/users', guard('manage_users'), (req, res) => {
   if (!f.name || !f.email || !f.role) throw err(400, 'Name, email and role are required')
   if (f.name.length > 80) throw err(400, 'Name is too long')
   if (f.email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) throw err(400, 'Enter a valid email address')
-  if (one('SELECT 1 FROM users WHERE lower(email)=?', f.email)) throw err(400, 'An account with that email already exists')
+  const existing = one('SELECT id, owner_id, role FROM users WHERE lower(email)=?', f.email)
+  if (existing) {
+    if (req.user.role === 'platform') throw err(400, 'An account with that email already exists')
+    const account = req.user.owner_id ?? req.user.id
+    const existingAccount = existing.owner_id ?? existing.id
+    throw err(400, existingAccount === account
+      ? 'A user with that email already exists in this workspace'
+      : 'This email is already registered to another workspace. Use a different email address')
+  }
   const setupPass = pass || crypto.randomBytes(24).toString('base64url') + 'Aa1!'
   const problem = L.passwordProblem(setupPass)
   if (problem) throw err(400, problem)
