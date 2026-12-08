@@ -12,6 +12,7 @@ import registerWhatsapp, { registerWhatsappWebhook, WA_SCHEMA } from './whatsapp
 import registerTelephony, { registerTelephonyIngest, TEL_SCHEMA } from './telephony.js'
 import registerSocial, { registerSocialPublic, SOCIAL_SCHEMA } from './social.js'
 import registerShares, { registerSharesPublic, SHARES_SCHEMA } from './shares.js'
+import webpush from 'web-push'
 import { newSecret, checkTotp } from './totp.js'
 import { PLANS, MODULES, parseModules, planOf, planName, limitLabel, plansFor, SUPPORT_WHATSAPP } from '../shared/plans.js'
 
@@ -50,6 +51,10 @@ const dbToken = clean(process.env.CRM_DATABASE_TOKEN) || clean(process.env.TURSO
 const remote = /^(libsql|https?):/i.test(dbUrl)
 // /api/health may report where a remote database lives, but only the hostname: never the token or path
 const dbHost = remote ? (() => { try { return new URL(dbUrl.replace(/^libsql:/, 'https:')).hostname || null } catch { return null } })() : null
+const pushPublicKey = clean(process.env.VAPID_PUBLIC_KEY)
+const pushPrivateKey = clean(process.env.VAPID_PRIVATE_KEY)
+const pushSubject = clean(process.env.VAPID_SUBJECT) || 'mailto:support@estatecentric.com'
+if (pushPublicKey && pushPrivateKey) webpush.setVapidDetails(pushSubject, pushPublicKey, pushPrivateKey)
 const SCHEMA_VERSION = '27' // 27: Salon Central attendance/payroll fields; 26: property_shares.include (what a sent link shows); 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
 // Every plan starts with a free trial. TRIAL_DAYS=0 is how the tests (and a demo) force the lock immediately.
 const TRIAL_DAYS = Number.isFinite(+process.env.TRIAL_DAYS) && process.env.TRIAL_DAYS !== '' ? +process.env.TRIAL_DAYS : 7
@@ -71,6 +76,8 @@ CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, ema
   role TEXT NOT NULL, team_id INTEGER, branch_id INTEGER, active INTEGER DEFAULT 1, available INTEGER DEFAULT 1, max_open INTEGER DEFAULT 300, last_assigned_at TEXT);
 CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at TEXT);
 CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id);
+CREATE TABLE IF NOT EXISTS push_subscriptions(endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL, subscription TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions(user_id);
 CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY, name TEXT, phone TEXT UNIQUE NOT NULL, alt_phones TEXT, email TEXT, cnic TEXT, created_at TEXT);
 CREATE INDEX IF NOT EXISTS contacts_email ON contacts(email);
 CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY, contact_id INTEGER NOT NULL REFERENCES contacts(id), ext_id TEXT UNIQUE,
@@ -154,6 +161,8 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
     last_seen_at TEXT, user_agent TEXT, ip TEXT);
     CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);`)
   db.exec('CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at TEXT)')
+  db.exec(`CREATE TABLE IF NOT EXISTS push_subscriptions(endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL, subscription TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions(user_id);`)
 
   db.exec(`CREATE TABLE IF NOT EXISTS payment_requests(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, plan TEXT, amount INTEGER, method TEXT, reference TEXT, note TEXT,
     status TEXT NOT NULL DEFAULT 'pending', created_at TEXT, decided_at TEXT)`)
@@ -497,12 +506,24 @@ function audit(userId, action, entity, entityId, data, ip) {
     userId ?? null, action, entity, entityId ?? null, data ? JSON.stringify(data) : null, ip ?? null, now())
 }
 
-// ponytail: SMS/push are console stubs. Plug the local SMS gateway + FCM in here (M6.8, M8.7).
+// SMS is still a local gateway hook; Web Push is delivered to installed PWA subscriptions.
 const sendSms = (phone, text) => phone && console.log(`[SMS -> ${phone}] ${text}`)
+async function sendPush(userId, text, leadId) {
+  if (!pushPublicKey || !pushPrivateKey) return
+  const rows = all('SELECT endpoint, subscription FROM push_subscriptions WHERE user_id=?', userId)
+  await Promise.all(rows.map(async row => {
+    try { await webpush.sendNotification(JSON.parse(row.subscription), JSON.stringify({ title: 'Estate Centric', body: text, leadId })) }
+    catch (e) {
+      if ([404, 410].includes(e.statusCode)) run('DELETE FROM push_subscriptions WHERE endpoint=?', row.endpoint)
+      else console.warn(`[Web Push] ${e.message}`)
+    }
+  }))
+}
 
 function notify(userId, text, leadId, { sms = false } = {}) {
   if (!userId) return
   run('INSERT INTO notifications(user_id,text,lead_id,created_at) VALUES(?,?,?,?)', userId, text, leadId ?? null, now())
+  void sendPush(userId, text, leadId)
   if (sms) sendSms(one('SELECT phone FROM users WHERE id=?', userId)?.phone, text)
 }
 const notifyTeamLeads = (agentId, text, leadId) =>
@@ -1743,6 +1764,23 @@ app.get('/api/dashboard', (req, res) => {
 })
 
 // ---- notifications ----
+app.get('/api/push/public-key', (req, res) => {
+  if (!pushPublicKey || !pushPrivateKey) throw err(503, 'Push notifications are not configured on this server')
+  res.json({ publicKey: pushPublicKey })
+})
+app.post('/api/push/subscribe', (req, res) => {
+  if (!pushPublicKey || !pushPrivateKey) throw err(503, 'Push notifications are not configured on this server')
+  const sub = req.body || {}
+  if (!sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) throw err(400, 'Invalid push subscription')
+  run(`INSERT INTO push_subscriptions(endpoint,user_id,subscription,created_at) VALUES(?,?,?,?)
+    ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, subscription=excluded.subscription`, sub.endpoint, req.user.id, JSON.stringify({ endpoint: sub.endpoint, expirationTime: sub.expirationTime ?? null, keys: sub.keys }), now())
+  res.json({ ok: true })
+})
+app.delete('/api/push/subscribe', (req, res) => {
+  if (req.body?.endpoint) run('DELETE FROM push_subscriptions WHERE endpoint=? AND user_id=?', req.body.endpoint, req.user.id)
+  else run('DELETE FROM push_subscriptions WHERE user_id=?', req.user.id)
+  res.json({ ok: true })
+})
 app.get('/api/notifications', (req, res) => res.json({
   rows: all('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', req.user.id),
   unread: one('SELECT count(*) n FROM notifications WHERE user_id=? AND read=0', req.user.id).n,

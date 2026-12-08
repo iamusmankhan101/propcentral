@@ -10,6 +10,7 @@
 html, body { margin: 0; background: var(--bg); overflow-x: clip; width: 100%; -webkit-text-size-adjust: 100%; }
 a { color: inherit; }
 .toast { position: fixed; top: 82px; right: 28px; z-index: 80; display: flex; align-items: center; gap: 10px; width: min(440px, calc(100vw - 32px)); padding: 13px 14px; border: 1px solid rgba(20,163,91,.25); border-radius: 14px; background: #f7fff9; color: #176b3e; box-shadow: 0 16px 36px rgba(22,35,27,.16); animation: toast-in .22s ease-out both; font-size: 13px; font-weight: 700; }
+.push-enable { border: 1px solid var(--line); color: var(--text); padding: 9px 12px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .toast-icon { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; background: var(--up); color: #fff; }
 .toast-close { margin-left: auto; padding: 4px 7px; border: 0; background: transparent; color: #5b8d70; font-size: 14px; }
 .toast-close:hover { background: rgba(20,163,91,.1); color: #176b3e; filter: none; }
@@ -37,6 +38,13 @@ nav { width: 236px; flex-shrink: 0; background: var(--rail); border-right: 1px s
 .logo-intro .tile { width: 104px; height: 104px; padding: 18px; background: #fff; border-radius: 28px; display: grid; place-items: center; box-shadow: 0 18px 50px rgba(242, 92, 0, .22); animation: logo-pop .75s cubic-bezier(.2, .9, .2, 1.15) both; }
 .logo-intro .tile img { width: 100%; height: 100%; object-fit: contain; }
 .logo-intro .ring { position: absolute; width: 104px; height: 104px; border-radius: 28px; border: 2px solid rgba(242, 92, 0, .45); animation: logo-ring .9s ease-out .15s both; }
+.pwa-splash { position: fixed; inset: 0; z-index: 200; display: grid; place-content: center; justify-items: center; gap: 4px; background: #171719; color: #fff; animation: pwa-splash-in .3s ease-out both; }
+.pwa-splash-tile { width: 112px; height: 112px; padding: 20px; display: grid; place-items: center; border-radius: 30px; background: #fff; box-shadow: 0 18px 50px rgba(242, 92, 0, .3); animation: logo-pop .75s cubic-bezier(.2, .9, .2, 1.15) both; }
+.pwa-splash-tile img { width: 100%; height: 100%; object-fit: contain; }
+.pwa-splash-ring { position: absolute; width: 112px; height: 112px; border: 2px solid rgba(242, 92, 0, .65); border-radius: 30px; animation: logo-ring .9s ease-out .15s both; }
+.pwa-splash b { margin-top: 20px; font-size: 20px; letter-spacing: -.02em; }
+.pwa-splash small { color: #b5b1b5; font-size: 12px; }
+@keyframes pwa-splash-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes logo-pop { 0% { opacity: 0; transform: scale(.45) rotate(-12deg); } 60% { opacity: 1; transform: scale(1.08) rotate(3deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
 @keyframes logo-ring { 0% { opacity: .8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.9); } }
 @keyframes logo-intro-out { to { opacity: 0; visibility: hidden; } }

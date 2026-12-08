@@ -1,4 +1,4 @@
-const CACHE_NAME = 'estate-centric-crm-v4'
+const CACHE_NAME = 'estate-centric-crm-v5'
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -40,6 +40,29 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting()
+})
+
+self.addEventListener('push', (event) => {
+  let data = {}
+  try { data = event.data?.json() || {} } catch { data = { body: event.data?.text() || 'You have a new notification.' } }
+  event.waitUntil(self.registration.showNotification(data.title || 'Estate Centric', {
+    body: data.body || 'You have a new notification.',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data: { leadId: data.leadId || null },
+    vibrate: [120, 60, 120],
+  }))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const leadId = event.notification.data?.leadId
+  const target = leadId ? `/#/leads/${leadId}` : '/'
+  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(openWindows => {
+    const existing = openWindows.find(client => 'focus' in client)
+    if (existing) { existing.navigate(target); return existing.focus() }
+    return clients.openWindow(target)
+  }))
 })
 
 self.addEventListener('fetch', (event) => {

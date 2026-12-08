@@ -249,6 +249,19 @@ function LogoIntro() {
   )
 }
 
+const isStandalonePwa = () => typeof window !== 'undefined' && (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true)
+
+function PwaSplash() {
+  return (
+    <div className="pwa-splash" role="status" aria-label="Loading Estate Centric">
+      <span className="pwa-splash-ring" />
+      <span className="pwa-splash-tile"><img src={markImg} alt="Estate Centric" /></span>
+      <b>Estate Centric</b>
+      <small>Real estate CRM</small>
+    </div>
+  )
+}
+
 function Bell() {
   const [data, load] = useApi('/notifications')
   const [open, setOpen] = useState(false)
@@ -280,6 +293,38 @@ function Bell() {
       )}
     </div>
   )
+}
+
+const pushKeyBytes = value => {
+  const padding = '='.repeat((4 - value.length % 4) % 4)
+  const raw = atob((value + padding).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from([...raw].map(char => char.charCodeAt(0)))
+}
+
+function PushSetup() {
+  const [state, setState] = useState('checking')
+  const standalone = isStandalonePwa()
+  useEffect(() => {
+    if (!standalone || !('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) { setState('hidden'); return }
+    navigator.serviceWorker.ready.then(async registration => {
+      const subscription = await registration.pushManager.getSubscription()
+      setState(subscription ? 'enabled' : Notification.permission === 'denied' ? 'blocked' : 'ready')
+    }).catch(() => setState('hidden'))
+  }, [standalone])
+  if (!standalone || state === 'hidden' || state === 'checking' || state === 'enabled' || state === 'blocked') return null
+  const enable = async () => {
+    setState('working')
+    try {
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') { setState(permission === 'denied' ? 'blocked' : 'ready'); return }
+      const { publicKey } = await api('/push/public-key')
+      const registration = await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes(publicKey) })
+      await api('/push/subscribe', { body: subscription.toJSON() })
+      setState('enabled')
+    } catch { setState('ready') }
+  }
+  return <button className="push-enable glass" onClick={enable} disabled={state === 'working'} aria-label="Enable push notifications">{state === 'working' ? 'Enabling…' : 'Enable alerts'}</button>
 }
 
 function InstallPrompt() {
@@ -442,6 +487,7 @@ function MoreMenu({ items, path, home }) {
 
 export default function App() {
   const [route, setRoute] = useState(location.hash.slice(1) || '/')
+  const [showPwaSplash, setShowPwaSplash] = useState(isStandalonePwa)
   const searchInput = useRef()
   const [meta, reloadMeta, metaError] = useApi('/meta')
   const [signedOut, setSignedOut] = useState(false)
@@ -452,6 +498,12 @@ export default function App() {
     return () => removeEventListener('signed-out', f)
   }, [])
   const isPlatform = meta?.me?.role === 'platform'
+
+  useEffect(() => {
+    if (!showPwaSplash) return undefined
+    const timer = setTimeout(() => setShowPwaSplash(false), 1100)
+    return () => clearTimeout(timer)
+  }, [showPwaSplash])
 
   useEffect(() => {
     const f = () => setRoute(location.hash.slice(1) || '/')
@@ -482,6 +534,7 @@ export default function App() {
     if (!special && (route.split('?')[0] || '/') !== '/users') go('/users')
   }, [isPlatform, route])
 
+  if (showPwaSplash) return <PwaSplash />
   const resetToken = route.match(/^\/reset(?:\?token=([a-f0-9]{64}))?$/)?.[1]
   if (route.startsWith('/reset')) return <ResetPassword token={resetToken || ''} key={route} />
   const verifyToken = route.startsWith('/verify-email') ? new URLSearchParams(route.split('?')[1] || '').get('token') : null
@@ -610,6 +663,7 @@ export default function App() {
                 </button>
               )}
               {!isPlatform && <Bell />}
+              {!isPlatform && <PushSetup />}
               {!isPlatform && meta.wa?.calling && <IncomingCalls />}
               {!isPlatform && <CallOverlay />}
               <InstallPrompt />
