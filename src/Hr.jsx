@@ -10,7 +10,7 @@ const todayStr = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 
 const label = s => String(s || '').replace('_', ' ').replace(/^./, c => c.toUpperCase())
 const ATT = ['present', 'late', 'half_day', 'absent', 'paid_leave', 'unpaid_leave', 'holiday']
 const LEAVES = ['annual', 'sick', 'casual', 'unpaid']
-const PAY = [['salary', 'Fixed salary'], ['commission', 'Commission only'], ['both', 'Salary + commission']]
+const PAY = [['salary', 'Fixed salary'], ['commission', 'Commission only'], ['both', 'Salary + commission'], ['daily', 'Per day']]
 
 export function HrOverview() {
   const [d, , error] = useApi('/hr/summary')
@@ -58,8 +58,15 @@ function EmployeeForm({ e = {}, canPay, users, onDone }) {
       <label>CRM login (links their sales commission)<Select name="user_id" defaultValue={e.user_id ?? ''} options={(users || []).map(u => [u.id, u.name])} /></label>
       {canPay && <>
         <label>Pay type<Select name="pay_type" value={type} onChange={x => setType(x.target.value)} options={PAY} blank={null} /></label>
-        {type !== 'commission' && <label>Monthly salary (PKR)<input type="number" min="0" name="base_salary" defaultValue={e.base_salary ?? 0} /></label>}
+        {type !== 'commission' && type !== 'daily' && <label>Monthly salary (PKR)<input type="number" min="0" name="base_salary" defaultValue={e.base_salary ?? 0} /></label>}
+        {type === 'daily' && <label>Daily rate (PKR)<input type="number" min="0" name="daily_rate" defaultValue={e.daily_rate ?? 0} /></label>}
         {type !== 'commission' && <label>Monthly allowance (PKR)<input type="number" min="0" name="allowance" defaultValue={e.allowance ?? 0} /></label>}
+        {(type === 'commission' || type === 'both') && <label>Commission rate (%)<input type="number" min="0" max="100" step="0.01" name="commission_rate" defaultValue={e.commission_rate ?? 0} /></label>}
+        <label>Paid leave allowance (days/month)<input type="number" min="0" name="paid_leaves_per_month" defaultValue={e.paid_leaves_per_month ?? 0} /></label>
+        <label>Standard hours/day<input type="number" min="0.5" step="0.5" name="standard_hours_per_day" defaultValue={e.standard_hours_per_day ?? 8} /></label>
+        <label>Shift start<input type="time" name="shift_start" defaultValue={e.shift_start || ''} /></label>
+        <label>Shift end<input type="time" name="shift_end" defaultValue={e.shift_end || ''} /></label>
+        <label>Weekly off days<input name="weekly_off_days" defaultValue={e.weekly_off_days || '[0]'} placeholder="[0] = Sunday, [] = none" /></label>
         <label>Bank / account details<input name="bank" defaultValue={e.bank} /></label>
       </>}
       <label className="wide">Notes<textarea name="notes" rows={2} defaultValue={e.notes} /></label>
@@ -92,14 +99,14 @@ export function Employees() {
         </div>
         {(error || err2) && <p className="error">{error || err2}</p>}
         <table>
-          <thead><tr><th>Name</th><th>Role</th><th>Pay</th>{canPay && <th>Salary</th>}<th>Joined</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Role</th><th>Pay</th>{canPay && <th>Salary / rate</th>}<th>Joined</th><th></th></tr></thead>
           <tbody>
             {rows?.map(e => (
               <tr key={e.id} className={e.status === 'active' ? '' : 'muted'}>
                 <td><b>{e.name}</b><small className="muted"><br />{[e.phone, e.user_name && 'CRM: ' + e.user_name].filter(Boolean).join(' · ')}</small></td>
                 <td>{e.designation || '—'}<small className="muted"><br />{e.department}</small></td>
                 <td>{label(e.pay_type)}</td>
-                {canPay && <td className="nowrap">{e.pay_type === 'commission' ? '—' : rs((e.base_salary || 0) + (e.allowance || 0))}</td>}
+                {canPay && <td className="nowrap">{e.pay_type === 'commission' ? `${e.commission_rate || 0}%` : e.pay_type === 'daily' ? `${rs(e.daily_rate)}/day` : rs((e.base_salary || 0) + (e.allowance || 0))}</td>}
                 <td>{e.join_date || '—'}</td>
                 <td className="nowrap"><button className="ghost" onClick={() => setEdit(e)}>Edit</button>{' '}
                   {e.status === 'active' ? <button className="ghost" onClick={() => leave(e)}>Mark left</button> : <button className="ghost" onClick={() => back(e)}>Reinstate</button>}</td>

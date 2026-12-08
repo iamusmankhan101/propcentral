@@ -14,7 +14,7 @@ import Reports from './Reports.jsx'
 import Campaigns from './Campaigns.jsx'
 import Social from './Social.jsx'
 import Properties, { PropertyPage, RentReceipt } from './Properties.jsx'
-import { HrOverview, Employees, Attendance, Leave, Payroll, PayrollRun, Payslip } from './Hr.jsx'
+import { Attendance, Leave, Payroll, PayrollRun, Payslip } from './Hr.jsx'
 import { AccOverview, AccLedger, AccBills, AccAccounts } from './Accounting.jsx'
 import { WaInbox, IncomingCalls } from './WhatsApp.jsx'
 import { SharePage, CallOverlay } from './Shares.jsx'
@@ -397,7 +397,7 @@ const homePathOf = isPlatform => (isPlatform ? '/users' : '/')
 
 // HR & Payroll: shown when the platform switched the module on for the company and the role holds `hr`.
 // Payroll pages need the stricter `payroll` permission, so salaries stay with accounts/admin/owner.
-const HR_NAV = [['/hr', 'HR', 'users', 'hr', 'more'], ['/hr/employees', 'Employees', 'cap', 'hr', 'more'], ['/hr/attendance', 'Attendance', 'calendar', 'hr', 'more'],
+const HR_NAV = [['/hr/attendance', 'Attendance', 'calendar', 'hr', 'more'],
   ['/hr/leave', 'Leave', 'visits', 'hr', 'more'], ['/hr/payroll', 'Payroll', 'wallet', 'payroll', 'more']]
 
 // WhatsApp inbox: shown once an admin has connected the company's number (Settings › WhatsApp)
@@ -553,7 +553,7 @@ export default function App() {
           '/import': <Import />,
         } : {}),
         ...(meta.wa?.connected ? { '/whatsapp': <WaInbox /> } : {}),
-        ...(hrOn ? { '/hr': <HrOverview />, '/hr/employees': <Employees />, '/hr/attendance': <Attendance />, '/hr/leave': <Leave />, '/hr/payroll': <Payroll /> } : {}),
+        ...(hrOn ? { '/hr/attendance': <Attendance />, '/hr/leave': <Leave />, '/hr/payroll': <Payroll /> } : {}),
         ...(accOn ? { '/accounting': <AccOverview />, '/accounting/ledger': <AccLedger />, '/accounting/bills': <AccBills />, '/accounting/accounts': <AccAccounts /> } : {}),
       }[path]
     ?? <p>Not found</p>

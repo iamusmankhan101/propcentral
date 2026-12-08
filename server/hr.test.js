@@ -26,3 +26,14 @@ test('commission-only staff get commission, no base or cut; adjustments apply', 
 test('salary-only staff ignore CRM commission', () => {
   assert.equal(computePay({ emp, days, att: {}, commission: 50000 }).commission, 0)
 })
+test('daily staff are paid from attendance and custom weekly offs', () => {
+  const p = computePay({
+    emp: { pay_type: 'daily', daily_rate: 2000, weekly_off_days: JSON.stringify([6]) },
+    days: ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07'],
+    att: { '2026-11-02': 'present', '2026-11-03': 'half_day', '2026-11-04': 'absent', '2026-11-05': 'paid_leave', '2026-11-06': 'late', '2026-11-07': 'present' },
+  })
+  assert.equal(p.working_days, 5)
+  assert.equal(p.paid_days, 3.5)
+  assert.equal(p.base, 7000)
+  assert.equal(p.net, 7000)
+})

@@ -50,7 +50,7 @@ const dbToken = clean(process.env.CRM_DATABASE_TOKEN) || clean(process.env.TURSO
 const remote = /^(libsql|https?):/i.test(dbUrl)
 // /api/health may report where a remote database lives, but only the hostname: never the token or path
 const dbHost = remote ? (() => { try { return new URL(dbUrl.replace(/^libsql:/, 'https:')).hostname || null } catch { return null } })() : null
-const SCHEMA_VERSION = '26' // 26: property_shares.include (what a sent link shows); 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
+const SCHEMA_VERSION = '27' // 27: Salon Central attendance/payroll fields; 26: property_shares.include (what a sent link shows); 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
 // Every plan starts with a free trial. TRIAL_DAYS=0 is how the tests (and a demo) force the lock immediately.
 const TRIAL_DAYS = Number.isFinite(+process.env.TRIAL_DAYS) && process.env.TRIAL_DAYS !== '' ? +process.env.TRIAL_DAYS : 7
 const trialEndsAt = () => new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString()
@@ -183,6 +183,13 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
     addColumn('projects', 'share_token', 'TEXT') // client map link: /#/map/<token>
     addColumn('activities', 'amount', 'INTEGER') // offer amount
     addColumn('leads', 'dealer_id', 'INTEGER') // external dealer who brought the client
+    addColumn('hr_employees', 'daily_rate', 'INTEGER NOT NULL DEFAULT 0')
+    addColumn('hr_employees', 'commission_rate', 'REAL NOT NULL DEFAULT 0')
+    addColumn('hr_employees', 'paid_leaves_per_month', 'INTEGER')
+    addColumn('hr_employees', 'standard_hours_per_day', 'REAL')
+    addColumn('hr_employees', 'shift_start', 'TEXT')
+    addColumn('hr_employees', 'shift_end', 'TEXT')
+    addColumn('hr_employees', 'weekly_off_days', 'TEXT')
     addColumn('allotments', 'agent_id', 'INTEGER') // who gets credit for the sale (lead owner at the time)
     addColumn('allotments', 'dealer_id', 'INTEGER')
     addColumn('allotments', 'form', 'TEXT') // booking application form: father name, address, nominee…

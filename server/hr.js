@@ -5,7 +5,9 @@
 export const HR_SCHEMA = `
 CREATE TABLE IF NOT EXISTS hr_employees(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, user_id INTEGER, name TEXT NOT NULL, phone TEXT, cnic TEXT, email TEXT,
   designation TEXT, department TEXT, join_date TEXT, status TEXT NOT NULL DEFAULT 'active', left_on TEXT, pay_type TEXT NOT NULL DEFAULT 'salary',
-  base_salary INTEGER NOT NULL DEFAULT 0, allowance INTEGER NOT NULL DEFAULT 0, bank TEXT, notes TEXT, created_at TEXT);
+  base_salary INTEGER NOT NULL DEFAULT 0, daily_rate INTEGER NOT NULL DEFAULT 0, commission_rate REAL NOT NULL DEFAULT 0, allowance INTEGER NOT NULL DEFAULT 0,
+  paid_leaves_per_month INTEGER, standard_hours_per_day REAL, shift_start TEXT, shift_end TEXT, weekly_off_days TEXT,
+  bank TEXT, notes TEXT, created_at TEXT);
 CREATE INDEX IF NOT EXISTS hr_employees_company ON hr_employees(company_id);
 CREATE TABLE IF NOT EXISTS hr_attendance(employee_id INTEGER NOT NULL, company_id INTEGER NOT NULL, date TEXT NOT NULL, status TEXT NOT NULL, check_in TEXT, check_out TEXT,
   note TEXT, PRIMARY KEY(employee_id, date));
@@ -24,10 +26,10 @@ CREATE TABLE IF NOT EXISTS hr_payslips(id INTEGER PRIMARY KEY, payroll_id INTEGE
 
 export const ATT_STATUS = ['present', 'late', 'half_day', 'absent', 'paid_leave', 'unpaid_leave', 'holiday']
 export const LEAVE_KINDS = ['annual', 'sick', 'casual', 'unpaid']
-const PAY_TYPES = ['salary', 'commission', 'both']
+const PAY_TYPES = ['salary', 'commission', 'both', 'daily']
 const ADJ_KINDS = ['allowance', 'bonus', 'deduction', 'advance']
 const PAY_METHODS = ['Cash', 'Bank transfer', 'Cheque', 'Online']
-const EMP_FIELDS = ['user_id', 'name', 'phone', 'cnic', 'email', 'designation', 'department', 'join_date', 'pay_type', 'base_salary', 'allowance', 'bank', 'notes']
+const EMP_FIELDS = ['user_id', 'name', 'phone', 'cnic', 'email', 'designation', 'department', 'join_date', 'pay_type', 'base_salary', 'daily_rate', 'commission_rate', 'allowance', 'paid_leaves_per_month', 'standard_hours_per_day', 'shift_start', 'shift_end', 'weekly_off_days', 'bank', 'notes']
 const WEEKLY_OFF = [0] // ponytail: Sunday is the weekly off for every company; make it a per-company setting when a client works another pattern
 
 const isMonth = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '')
@@ -45,16 +47,21 @@ const monthDays = month => {
 // The numbers a payslip starts from. Pure so it can be checked without a database.
 // Days with no attendance row count as present: a company that does not track attendance still gets a full-month payslip.
 export function computePay({ emp, days, att, commission = 0, adj = {} }) {
-  const work = days.filter(isWorkday), workingDays = work.length
+  let weeklyOff = [0]
+  if (emp.weekly_off_days) {
+    try { weeklyOff = JSON.parse(emp.weekly_off_days) } catch { weeklyOff = [0] }
+  }
+  const work = days.filter(d => !weeklyOff.includes(new Date(d + 'T12:00:00').getDay())), workingDays = work.length
   const unpaid = work.reduce((s, d) => { const a = att[d]; return s + (a === 'absent' || a === 'unpaid_leave' ? 1 : a === 'half_day' ? 0.5 : 0) }, 0)
   const present = work.reduce((s, d) => { const a = att[d]; return s + (a === undefined || a === 'present' || a === 'late' ? 1 : a === 'half_day' ? 0.5 : 0) }, 0)
-  const hasSalary = emp.pay_type !== 'commission'
-  const base = hasSalary ? emp.base_salary : 0
+  const paidDays = work.reduce((s, d) => { const a = att[d]; return s + (a === undefined || a === 'present' || a === 'late' || a === 'paid_leave' ? 1 : a === 'half_day' ? 0.5 : 0) }, 0)
+  const hasSalary = emp.pay_type === 'salary' || emp.pay_type === 'both'
+  const base = hasSalary ? emp.base_salary : emp.pay_type === 'daily' ? Math.round((emp.daily_rate || 0) * paidDays) : 0
   const allowance = hasSalary ? emp.allowance + (adj.allowance || 0) : adj.allowance || 0
   const absence_cut = hasSalary && workingDays ? Math.round(base / workingDays * unpaid) : 0
-  const comm = emp.pay_type === 'salary' ? 0 : Math.round(commission)
+  const comm = emp.pay_type === 'salary' || emp.pay_type === 'daily' ? 0 : Math.round(commission)
   const bonus = adj.bonus || 0, deductions = adj.deduction || 0, advances = adj.advance || 0
-  return { base, allowance, commission: comm, bonus, deductions, advances, absence_cut, working_days: workingDays, unpaid_days: unpaid, present_days: present,
+  return { base, allowance, commission: comm, bonus, deductions, advances, absence_cut, working_days: workingDays, unpaid_days: unpaid, present_days: present, paid_days: paidDays,
     net: base + allowance + comm + bonus - deductions - advances - absence_cut }
 }
 
@@ -72,8 +79,13 @@ export default function registerHr({ app, one, all, run, tx, err, log, can, modu
   const empFields = b => {
     const f = {}
     for (const k of EMP_FIELDS) if (b[k] !== undefined) f[k] = b[k] === '' ? null : typeof b[k] === 'string' ? b[k].trim() : b[k]
-    if ('pay_type' in f && !PAY_TYPES.includes(f.pay_type)) throw err(400, 'Pay type is salary, commission or both')
-    for (const k of ['base_salary', 'allowance']) if (k in f) f[k] = num(f[k], k === 'base_salary' ? 'Salary' : 'Allowance')
+    if ('pay_type' in f && !PAY_TYPES.includes(f.pay_type)) throw err(400, 'Pay type is salary, commission, both or daily')
+    for (const k of ['base_salary', 'daily_rate', 'allowance', 'paid_leaves_per_month']) if (k in f) f[k] = num(f[k], k.replaceAll('_', ' '))
+    if ('commission_rate' in f) { f.commission_rate = +f.commission_rate || 0; if (f.commission_rate < 0 || f.commission_rate > 100) throw err(400, 'Commission rate must be between 0 and 100') }
+    if ('standard_hours_per_day' in f) { f.standard_hours_per_day = +f.standard_hours_per_day || null; if (f.standard_hours_per_day != null && f.standard_hours_per_day <= 0) throw err(400, 'Working hours must be positive') }
+    if ('weekly_off_days' in f) {
+      try { const days = f.weekly_off_days ? JSON.parse(f.weekly_off_days) : []; if (!Array.isArray(days) || days.some(d => !Number.isInteger(+d) || +d < 0 || +d > 6)) throw Error(); f.weekly_off_days = JSON.stringify(days.map(Number)) } catch { throw err(400, 'Weekly off days are invalid') }
+    }
     if ('join_date' in f && f.join_date && !/^\d{4}-\d{2}-\d{2}$/.test(f.join_date)) throw err(400, 'Join date is not valid')
     return f
   }
@@ -102,12 +114,12 @@ export default function registerHr({ app, one, all, run, tx, err, log, can, modu
     const rows = all(`SELECT e.*, u.name user_name FROM hr_employees e LEFT JOIN users u ON u.id=e.user_id WHERE e.company_id=? AND (?='all' OR e.status='active')
       ORDER BY e.status, e.name`, co(req.user), req.query.status === 'all' ? 'all' : 'active')
     // salaries are payroll data: hide them from roles that can run HR but not payroll
-    res.json(can(req.user, 'payroll') ? rows : rows.map(r => ({ ...r, base_salary: null, allowance: null, bank: null })))
+    res.json(can(req.user, 'payroll') ? rows : rows.map(r => ({ ...r, base_salary: null, daily_rate: null, commission_rate: null, allowance: null, bank: null })))
   })
   app.post('/api/hr/employees', hr, (req, res) => {
     const f = empFields(req.body)
     if (!f.name) throw err(400, 'Name is required')
-    if (!can(req.user, 'payroll')) { delete f.base_salary; delete f.allowance; delete f.bank }
+    if (!can(req.user, 'payroll')) { delete f.base_salary; delete f.daily_rate; delete f.commission_rate; delete f.allowance; delete f.bank }
     f.user_id = linkOk(req.user, f.user_id)
     const vals = { pay_type: 'salary', ...f, company_id: co(req.user), created_at: now() }
     const id = run(`INSERT INTO hr_employees(${Object.keys(vals)}) VALUES(${Object.keys(vals).map(() => '?')})`, ...Object.values(vals)).lastInsertRowid
@@ -125,7 +137,7 @@ export default function registerHr({ app, one, all, run, tx, err, log, can, modu
   })
   app.patch('/api/hr/employees/:id', hr, (req, res) => {
     const e = emp(req), f = empFields(req.body)
-    if (!can(req.user, 'payroll')) { delete f.base_salary; delete f.allowance; delete f.bank }
+    if (!can(req.user, 'payroll')) { delete f.base_salary; delete f.daily_rate; delete f.commission_rate; delete f.allowance; delete f.bank }
     if ('user_id' in f) f.user_id = linkOk(req.user, f.user_id)
     if (req.body.status === 'left' || req.body.status === 'active') {
       f.status = req.body.status
