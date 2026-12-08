@@ -982,7 +982,7 @@ app.get('/api/cron/tick', async (req, res) => {
 // ---- public integration endpoints (M2) ----
 // Facebook settings come from Settings › Facebook (stored in the DB); .env values are the fallback
 // ponytail: the app secret and page token sit in the settings table in plain text like the rest of the DB; encrypt them if the DB file ever leaves the server
-const fbConf = () => ({ verify_token: process.env.FB_VERIFY_TOKEN, app_secret: process.env.FB_APP_SECRET, page_token: process.env.FB_PAGE_TOKEN, ...S('facebook') })
+const fbConf = () => ({ verify_token: process.env.FB_VERIFY_TOKEN, app_id: process.env.FB_APP_ID, app_secret: process.env.FB_APP_SECRET, page_token: process.env.FB_PAGE_TOKEN, ...S('facebook') })
 // Imports run before the 200 (serverless freezes the function once it responds), so record each
 // delivery in the settings row and show it in Settings › Facebook to keep failed imports visible.
 const fbNote = ev => run(`INSERT INTO settings VALUES('fb_log',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
@@ -3231,7 +3231,7 @@ const fbState = (uid, ts) => crypto.createHmac('sha256', fbConf().app_secret || 
 app.get('/api/facebook/pages', adminOnly, (req, res) => {
   const c = fbConf(), co = coOf(req.user)
   res.json({
-    can_connect: !!(c.app_id && c.app_secret && c.connected_at),
+    can_connect: !!(c.app_id && c.app_secret),
     pages: all('SELECT page_id, page_name, connected_at FROM fb_pages WHERE company_id=? ORDER BY page_name', co),
     last_lead: one(`SELECT max(created_at) at, count(*) n FROM leads WHERE ext_id LIKE 'fb:%' AND company_id=?`, co),
   })
@@ -3254,6 +3254,11 @@ app.get('/api/facebook/oauth/callback', adminOnly, async (req, res) => {
     const long = (await graph('oauth/access_token', { grant_type: 'fb_exchange_token', client_id: c.app_id, client_secret: c.app_secret, fb_exchange_token: short })).access_token
     const pages = (await graph('me/accounts', { fields: 'id,name,access_token', access_token: long })).data || []
     if (!pages.length) return back('No Facebook Page was shared. Connect again and tick your Page.')
+    // the app-level webhook (normally made when the platform connects its own Page); idempotent, so just (re)register it
+    if (!c.connected_at) {
+      if (!c.verify_token) throw err(503, 'Set FB_VERIFY_TOKEN on the server first')
+      await graph(`${c.app_id}/subscriptions`, { object: 'page', callback_url: fbBase(req) + '/api/webhooks/facebook', verify_token: c.verify_token, fields: 'leadgen', include_values: 'true', access_token: `${c.app_id}|${c.app_secret}` }, 'POST')
+    }
     const co = coOf(req.user), taken = []
     for (const p of pages) {
       const other = one('SELECT company_id FROM fb_pages WHERE page_id=?', p.id)
