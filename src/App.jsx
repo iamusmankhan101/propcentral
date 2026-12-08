@@ -469,8 +469,8 @@ function MoreMenu({ items, path, home }) {
   }, [open])
   return (
     <div className="more" ref={box}>
-      <button className={'more-btn' + (items.some(isActive) ? ' active' : '')} aria-label="More pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="more" size={20} /><span>More</span>
+      <button className={'more-btn' + (items.some(isActive) ? ' active' : '')} aria-label="Other pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="more" size={20} /><span>Others</span>
       </button>
       {open && (
         <div className="more-menu" role="menu">
@@ -535,7 +535,6 @@ export default function App() {
     if (!special && (route.split('?')[0] || '/') !== '/users') go('/users')
   }, [isPlatform, route])
 
-  if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
   const resetToken = route.match(/^\/reset(?:\?token=([a-f0-9]{64}))?$/)?.[1]
   if (route.startsWith('/reset')) return <ResetPassword token={resetToken || ''} key={route} />
   const verifyToken = route.startsWith('/verify-email') ? new URLSearchParams(route.split('?')[1] || '').get('token') : null
@@ -550,6 +549,7 @@ export default function App() {
   if (signedOut) return <Login />
   if (metaError) return <p className="error">{metaError}</p>
   if (!meta) return <p className="muted pad">Loading…</p>
+  if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
 
   const [path, query = ''] = route.split('?')
   const leadId = path.match(/^\/leads\/(\d+)/)?.[1]
@@ -575,7 +575,7 @@ export default function App() {
   const activeHref = navItems.map(n => n[0]).filter(h => (h === homePathOf(isPlatform) ? path === h : path === h || path.startsWith(h + '/') || path.startsWith(h + '?'))).sort((a, b) => b.length - a.length)[0]
   // desktop lists every page; the phone bar keeps "all" pages and puts the rest behind More
   const navLink = ([href, label, icon, , group]) => (
-    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
+    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'all' ? 'nav-mobile-primary' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
   )
   const page = isPlatform ? <Users />
     : leadId && propertyOn ? <Lead id={leadId} key={leadId} />

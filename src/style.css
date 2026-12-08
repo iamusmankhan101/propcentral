@@ -429,6 +429,7 @@ details[open] summary { margin-bottom: 10px; }
   .logo { display: none; }
   nav > a:not(.logo), nav .more-btn { flex-direction: column; gap: 3px; width: auto; min-width: 58px; padding: 6px 8px; font-size: 10.5px; flex-shrink: 0; }
   nav .nav-head, nav .nav-user, nav > a.nav-more { display: none; }
+  nav > a:not(.nav-mobile-primary):not(.logo) { display: none; }
   nav .more { display: flex; }
   nav .more-btn { border: 0; background: none; font-family: inherit; cursor: pointer; color: #4b4e56; }
   nav > a.nav-wide { display: none; }
@@ -515,6 +516,7 @@ details[open] summary { margin-bottom: 10px; }
   nav > a:not(.logo) > span, nav .more-btn > span { display: none; }
   nav > a:not(.logo) svg, nav .more-btn svg { width: 21px; height: 21px; }
   nav .nav-user, nav .nav-head, nav .spacer, nav > a.nav-wide { display: none; }
+  nav > a:not(.nav-mobile-primary):not(.logo) { display: none; }
   nav .more { display: flex; width: 52px; }
   .more-menu { left: 14px; right: 14px; bottom: calc(82px + env(safe-area-inset-bottom)); }
 }

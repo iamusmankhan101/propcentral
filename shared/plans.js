@@ -2,8 +2,8 @@
 // Every limit below is a hard ceiling the CRM enforces, counted across the whole company. null = unlimited.
 export const PLANS = [
   { id: 'solo', name: 'Solo', tagline: 'One-person desk', monthly: 1999, users: 1, branches: 1, projects: 3, units: 300, leads: 1000 },
-  { id: 'starter', name: 'Starter', tagline: 'Small sales floor', monthly: 6499, users: 5, branches: 1, projects: 10, units: 1500, leads: 5000 },
-  { id: 'growth', name: 'Growth', tagline: 'Growing team', monthly: 12499, users: 15, branches: 3, projects: 30, units: 5000, leads: 25000, popular: true },
+  { id: 'starter', name: 'Starter', tagline: 'Small sales floor', monthly: 8000, users: 5, branches: 1, projects: 10, units: 1500, leads: 5000 },
+  { id: 'growth', name: 'Growth', tagline: 'Growing team', monthly: 15000, users: 15, branches: 3, projects: 30, units: 5000, leads: 25000, popular: true },
   { id: 'agency', name: 'Agency', tagline: 'Multi-branch agency', monthly: 19999, users: null, branches: null, projects: null, units: null, leads: null },
 ]
 // the plans a company can sign up for

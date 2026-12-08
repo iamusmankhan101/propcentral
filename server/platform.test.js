@@ -65,14 +65,14 @@ test('platform panel: guarded, hierarchy, payment request approval, backup', asy
   assert.equal(pr.status, 200)
   const list = await (await call(base, 'GET', '/platform/payment-requests', boss)).json()
   assert.equal(list[0].status, 'pending')
-  assert.equal(list[0].amount, 12499)
+  assert.equal(list[0].amount, 15000)
   assert.equal((await call(base, 'POST', `/platform/payment-requests/${list[0].id}/approve`, boss)).status, 200)
   assert.equal((await call(base, 'POST', `/platform/payment-requests/${list[0].id}/reject`, boss)).status, 400, 'already decided')
   const paid = (await accounts()).find(a => a.id === zed.id)
   assert.ok(paid.paid_at && paid.plan === 'growth' && !paid.trial_ends_at)
   const dash = await (await call(base, 'GET', '/platform/dashboard', boss)).json()
   assert.equal(dash.paid, 1)
-  assert.equal(dash.monthly_revenue, 12499)
+  assert.equal(dash.monthly_revenue, 15000)
 
   // platform onboards a company directly and hands back a one-time link instead of mailing a password
   const created = await call(base, 'POST', '/platform/accounts', boss, { name: 'Nova Realty', email: 'Nova@Example.com', phone: '03001234567', plan: 'solo' })
