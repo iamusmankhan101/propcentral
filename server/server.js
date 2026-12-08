@@ -2838,9 +2838,11 @@ app.get('/api/collections', guard('payments'), (req, res) => {
       (SELECT count(*) FROM installments WHERE allotment_id=a.id) plan,
       (SELECT COALESCE(sum(amount),0) FROM installments WHERE allotment_id=a.id AND due_date<?) due,
       (SELECT min(due_date) FROM installments WHERE allotment_id=a.id AND due_date>=?) next_due,
+      (SELECT amount FROM installments WHERE allotment_id=a.id AND due_date>=? ORDER BY due_date, id LIMIT 1) next_amount,
+      (SELECT max(created_at) FROM activities WHERE lead_id=a.lead_id AND type='system' AND notes LIKE 'Payment reminder sent%') reminded_at,
       (SELECT ${PAID_SUM} FROM payments WHERE allotment_id=a.id AND voided_at IS NULL) paid
     FROM allotments a JOIN units un ON un.id=a.unit_id JOIN projects p ON p.id=a.project_id JOIN leads l ON l.id=a.lead_id JOIN contacts c ON c.id=l.contact_id
-    WHERE a.status='active' AND l.company_id=? ORDER BY p.name, a.id`, t, t, coOf(req.user))
+    WHERE a.status='active' AND l.company_id=? ORDER BY p.name, a.id`, t, t, t, coOf(req.user))
     .map(r => {
       const overdue = Math.max(0, r.due - r.paid)
       const late = overdue ? L.allocate(all('SELECT due_date, amount FROM installments WHERE allotment_id=? ORDER BY due_date, id', r.id), r.paid, t).find(i => i.status === 'Overdue') : null
@@ -2850,6 +2852,13 @@ app.get('/api/collections', guard('payments'), (req, res) => {
         age: late ? AGE_BUCKETS.find(([d]) => days_late <= d)[1] : null, docs_done: docs.filter(d => d.done_at).length, docs_total: docs.length })
     }))
   res.json(rows)
+})
+
+// A reminder sent by hand on WhatsApp: kept on the lead's timeline so the team sees who was chased and when
+app.post('/api/allotments/:id/reminded', guard('payments'), (req, res) => {
+  const a = allotmentRow(req.params.id)
+  addActivity(a.lead_id, req.user.id, 'system', `Payment reminder sent on WhatsApp: ${String(req.body.what || '').slice(0, 120)}`)
+  res.json({ ok: true })
 })
 
 // ---- portal link, booking form ----
@@ -3204,6 +3213,17 @@ const REPORT_USERS = `FROM users u WHERE u.id IN (SELECT value FROM json_each(@i
 app.get('/api/reports/agents', (req, res) => {
   const { period, start, end, P } = reportRange(req)
   res.json({ period, start, end: shiftDay(end, -1), rows: all(`SELECT u.id, u.name, u.role, u.active, ${AGENT_METRICS} ${REPORT_USERS} AND u.active=1 ORDER BY sales DESC, calls DESC, u.name`, P) })
+})
+// Where leads come from: per source and campaign, leads created in the period and how far they got (to date)
+app.get('/api/reports/sources', (req, res) => {
+  const { period, start, end, P } = reportRange(req), [w, p] = scope(req.user)
+  res.json({ period, start, end: shiftDay(end, -1), rows: all(`SELECT l.source, COALESCE(NULLIF(l.campaign,''), '') campaign, count(*) leads,
+      sum(l.first_contact_at IS NOT NULL) contacted,
+      sum(EXISTS(SELECT 1 FROM visits v WHERE v.lead_id=l.id AND v.status='verified')) visited,
+      sum(EXISTS(SELECT 1 FROM allotments a WHERE a.lead_id=l.id AND a.status='active')) booked,
+      COALESCE(sum((SELECT sum(a.price) FROM allotments a WHERE a.lead_id=l.id AND a.status='active')), 0) sales,
+      sum(l.status IN ('Lost','Junk')) lost
+    FROM leads l WHERE l.deleted=0 AND ${w} AND l.created_at>=? AND l.created_at<? GROUP BY l.source, campaign ORDER BY leads DESC`, ...p, P.from, P.to) })
 })
 app.get('/api/reports/agents/:id', (req, res) => {
   const { period, start, end, P } = reportRange(req), id = +req.params.id
@@ -3851,11 +3871,14 @@ app.get('/api/performance', (req, res) => {
   res.json({ month, rows: all(`SELECT u.id, u.name, u.role, t.amount target,
       (SELECT COALESCE(sum(price),0) FROM allotments WHERE agent_id=u.id AND status='active' AND substr(sale_date,1,7)=?) sales,
       (SELECT count(*) FROM allotments WHERE agent_id=u.id AND status='active' AND substr(sale_date,1,7)=?) bookings,
+      (SELECT ${PAID_SUM} FROM payments pm JOIN allotments a ON a.id=pm.allotment_id WHERE a.agent_id=u.id AND pm.voided_at IS NULL AND substr(pm.paid_on,1,7)=?) collected,
+      (SELECT COALESCE(sum(a.price),0) FROM allotments a WHERE a.agent_id=u.id AND a.status='active')
+        - (SELECT ${PAID_SUM} FROM payments pm JOIN allotments a ON a.id=pm.allotment_id WHERE a.agent_id=u.id AND a.status='active' AND pm.voided_at IS NULL) outstanding,
       (SELECT COALESCE(sum(c.amount),0) FROM commissions c JOIN allotments a ON a.id=c.allotment_id WHERE c.user_id=u.id AND c.status<>'cancelled' AND substr(a.sale_date,1,7)=?) commission,
       (SELECT count(*) FROM leads WHERE agent_id=u.id AND deleted=0 AND substr(assigned_at,1,7)=?) leads,
       (SELECT count(*) FROM leads WHERE agent_id=u.id AND deleted=0 AND substr(assigned_at,1,7)=? AND status='Booked') converted
     FROM users u LEFT JOIN targets t ON t.user_id=u.id AND t.month=?
-    WHERE u.active=1 AND u.role IN ('agent','team_lead') AND ${w} ORDER BY sales DESC, u.name`, month, month, month, month, month, month, ...p) })
+    WHERE u.active=1 AND u.role IN ('agent','team_lead') AND ${w} ORDER BY sales DESC, u.name`, month, month, month, month, month, month, month, ...p) })
 })
 app.put('/api/targets', guard('payments'), (req, res) => {
   const { user_id, month } = req.body, amount = Math.round(+req.body.amount || 0)

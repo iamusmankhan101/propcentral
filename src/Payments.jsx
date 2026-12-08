@@ -123,13 +123,18 @@ function PortalLink({ a }) {
 
 // Payment request: a WhatsApp message with the amount, due date, how to pay and the buyer's portal link.
 // No card gateway: the buyer pays by bank transfer and finance records the receipt as usual.
-export async function requestPayment(a, amount, since) {
+// Opens WhatsApp (app or WhatsApp Web) with the reminder written; the agent presses send. due: the date of an upcoming installment
+export async function requestPayment(a, amount, since, due) {
   const w = open('', '_blank') // opened before the await so the browser does not block it
   try {
     const r = await api(`/allotments/${a.id}/portal`, { body: { reset: false } })
-    const text = [`Dear ${r.name},`, `${rs(amount)} is ${since ? 'overdue since ' + since : 'due'} for ${a.project} ${where(a)} (${a.allotment_no}).`,
-      r.pay_to && `How to pay:\n${r.pay_to}`, `Your schedule and receipts: ${location.origin}/#/portal/${r.token}`, 'Thank you.'].filter(Boolean).join('\n\n')
+    const what = due ? `${rs(amount)} due on ${due}` : `${rs(amount)} ${since ? 'overdue since ' + since : 'due'}`
+    const line = due ? `This is a friendly reminder that your installment of ${rs(amount)} for ${a.project} ${where(a)} (${a.allotment_no}) is due on ${due}.`
+      : `${rs(amount)} is ${since ? 'overdue since ' + since : 'due'} for ${a.project} ${where(a)} (${a.allotment_no}).`
+    const text = [`Dear ${r.name},`, line, r.pay_to && `How to pay:\n${r.pay_to}`, `Your schedule and receipts: ${location.origin}/#/portal/${r.token}`, 'Thank you.'].filter(Boolean).join('\n\n')
     w.location = `https://wa.me/${/\*/.test(r.phone) ? '' : r.phone}?text=${encodeURIComponent(text)}`
+    await api(`/allotments/${a.id}/reminded`, { body: { what } }).catch(() => {})
+    return true
   } catch (e) { w.close(); alert(e.message) }
 }
 
@@ -280,8 +285,11 @@ export function Receipt({ id, path, back }) {
 }
 
 const AGES = ['1–30 days', '31–60 days', '61–90 days', 'Over 90 days']
+// next installment falls due within a week
+const soon = r => r.next_due && r.next_amount > 0 && (Date.parse(r.next_due) - Date.now()) / 864e5 <= 7
+
 export function Collections() {
-  const [rows, , loadError] = useApi('/collections')
+  const [rows, reload, loadError] = useApi('/collections')
   const [show, setShow] = useState('overdue')
   if (loadError) return <p className="error">{loadError}</p>
   if (!rows) return <p className="muted">Loading…</p>
@@ -330,7 +338,9 @@ export function Collections() {
                 <td className="nowrap">{r.plan ? r.next_due || 'Plan complete' : <span className="warn">No plan</span>}</td>
                 <td className={'nowrap' + (r.docs_done < r.docs_total ? ' warn' : ' ok')}>{r.docs_done}/{r.docs_total}</td>
                 <td className="nowrap row">
-                  {r.overdue > 0 && <button className="ghost" onClick={() => requestPayment(r, r.overdue, r.overdue_since)}>Request payment</button>}
+                  {r.overdue > 0 ? <button className="ghost" onClick={() => requestPayment(r, r.overdue, r.overdue_since).then(ok => ok && reload())}>Remind: overdue</button>
+                    : soon(r) && <button className="ghost" onClick={() => requestPayment(r, r.next_amount, null, r.next_due).then(ok => ok && reload())}>Remind: due {r.next_due}</button>}
+                  {r.reminded_at && <small className="muted" title={fmt(r.reminded_at)}>reminded {fmt(r.reminded_at).split(',')[0]}</small>}
                   <a className="button ghost" href={'#/ledger/' + r.id}>Ledger</a>
                 </td>
               </tr>

@@ -79,8 +79,45 @@ export default function Reports() {
             <small className="muted no-print">Click an agent for their {period === 'day' ? 'activity log' : 'day-by-day breakdown'}. “Open now” and “Follow-ups overdue” are as of right now.</small>
           </div>
           {agentId && <AgentDetail id={agentId} qs={qs} period={period} key={agentId + qs} />}
+          <Sources qs={qs} />
       </>
     </section>
+  )
+}
+
+// Per source and campaign: leads created in the period and how far they have got since
+function Sources({ qs }) {
+  const [d] = useApi('/reports/sources?' + qs)
+  const [byCampaign, setByCampaign] = useState(false)
+  if (!d) return null
+  const group = byCampaign ? d.rows : Object.values(d.rows.reduce((o, r) => {
+    const g = o[r.source] ||= { source: r.source, campaign: '', leads: 0, contacted: 0, visited: 0, booked: 0, sales: 0, lost: 0 }
+    for (const k of ['leads', 'contacted', 'visited', 'booked', 'sales', 'lost']) g[k] += r[k]
+    return o
+  }, {})).sort((a, b) => b.leads - a.leads)
+  const tot = k => group.reduce((s, r) => s + r[k], 0)
+  return (
+    <div className="card scroll">
+      <div className="row between">
+        <h3>Lead sources {byCampaign ? '& campaigns' : ''}</h3>
+        <label className="check no-print"><input type="checkbox" checked={byCampaign} onChange={e => setByCampaign(e.target.checked)} /> Split by campaign</label>
+      </div>
+      <table className="report">
+        <thead><tr><th>Source</th>{byCampaign && <th>Campaign</th>}<th>Leads</th><th>Contacted</th><th>Visited</th><th>Booked</th><th>Lead → booking</th><th>Sales</th><th>Lost / junk</th></tr></thead>
+        <tbody>
+          {group.map((r, i) => (
+            <tr key={i}>
+              <td><b>{r.source}</b></td>{byCampaign && <td>{r.campaign || <span className="muted">—</span>}</td>}
+              <td>{r.leads}</td><td>{r.contacted} <small className="muted">({pct(r.contacted, r.leads)})</small></td><td>{r.visited}</td>
+              <td>{r.booked}</td><td>{pct(r.booked, r.leads)}</td><td className="nowrap">{pkr(r.sales)}</td><td>{r.lost}</td>
+            </tr>
+          ))}
+          {!group.length && <tr><td colSpan="9" className="muted">No new leads in this period.</td></tr>}
+        </tbody>
+        {group.length > 1 && <tfoot><tr><td><b>Total</b></td>{byCampaign && <td />}<td><b>{tot('leads')}</b></td><td><b>{tot('contacted')}</b></td><td><b>{tot('visited')}</b></td><td><b>{tot('booked')}</b></td><td><b>{pct(tot('booked'), tot('leads'))}</b></td><td className="nowrap"><b>{pkr(tot('sales'))}</b></td><td><b>{tot('lost')}</b></td></tr></tfoot>}
+      </table>
+      <small className="muted">Leads that came in during this period, and how far they have got since (visits, bookings and sales to date).</small>
+    </div>
   )
 }
 

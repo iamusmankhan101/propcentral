@@ -29,7 +29,7 @@ function Performance({ month, setMonth, manage }) {
       </div>
       {error && <p className="error">{error}</p>}
       <table>
-        <thead><tr><th>Agent</th><th>Target</th><th>Sales</th><th>Achieved</th><th>Bookings</th><th>Leads → booked</th><th>Commission</th></tr></thead>
+        <thead><tr><th>Agent</th><th>Target</th><th>Sales</th><th>Achieved</th><th>Bookings</th><th>Leads → booked</th><th>Collected</th><th>Outstanding</th><th>Commission</th></tr></thead>
         <tbody>
           {d?.rows.map(r => (
             <tr key={r.id}>
@@ -42,13 +42,17 @@ function Performance({ month, setMonth, manage }) {
               <td><Bar value={r.bookings} of={r.target} /></td>
               <td>{r.bookings}</td>
               <td className="nowrap">{r.converted} / {r.leads} <small className="muted">({pct(r.converted, r.leads)})</small></td>
+              <td className="nowrap ok">{pkr(r.collected)}</td>
+              <td className={'nowrap' + (r.outstanding > 0 ? ' warn' : '')}>{pkr(r.outstanding)}</td>
               <td className="nowrap">{pkr(r.commission)}</td>
             </tr>
           ))}
-          {d?.rows.length === 0 && <tr><td colSpan="7" className="muted">No agents.</td></tr>}
+          {d?.rows.length > 1 && <tr className="total"><td><b>Total</b></td><td /><td className="nowrap"><b>{pkr(d.rows.reduce((a, r) => a + r.sales, 0))}</b></td><td /><td><b>{d.rows.reduce((a, r) => a + r.bookings, 0)}</b></td><td />
+            <td className="nowrap"><b>{pkr(d.rows.reduce((a, r) => a + r.collected, 0))}</b></td><td className="nowrap"><b>{pkr(d.rows.reduce((a, r) => a + r.outstanding, 0))}</b></td><td className="nowrap"><b>{pkr(d.rows.reduce((a, r) => a + r.commission, 0))}</b></td></tr>}
+          {d?.rows.length === 0 && <tr><td colSpan="9" className="muted">No agents.</td></tr>}
         </tbody>
       </table>
-      <small className="muted">Sales are plots allotted this month, credited to the lead owner at the time of sale.{manage && ' Target is the number of plots to sell. Type it and click away to save it.'}</small>
+      <small className="muted">Sales are plots allotted this month, credited to the lead owner at the time of sale. Collected is money received this month on each agent's sales; outstanding is what their buyers still owe in total.{manage && ' Target is the number of plots to sell. Type it and click away to save it.'}</small>
     </div>
   )
 }
