@@ -12,7 +12,7 @@ import registerWhatsapp, { registerWhatsappWebhook, WA_SCHEMA } from './whatsapp
 import registerTelephony, { registerTelephonyIngest, TEL_SCHEMA } from './telephony.js'
 import registerSocial, { registerSocialPublic, SOCIAL_SCHEMA } from './social.js'
 import registerShares, { registerSharesPublic, SHARES_SCHEMA } from './shares.js'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { newSecret, checkTotp } from './totp.js'
 import { PLANS, MODULES, parseModules, planOf, planName, limitLabel, plansFor, SUPPORT_WHATSAPP } from '../shared/plans.js'
 
