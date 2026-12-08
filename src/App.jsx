@@ -12,6 +12,7 @@ import Commissions from './Commissions.jsx'
 import Listings from './Listings.jsx'
 import Reports from './Reports.jsx'
 import Campaigns from './Campaigns.jsx'
+import Social from './Social.jsx'
 import Properties, { PropertyPage, RentReceipt } from './Properties.jsx'
 import { HrOverview, Employees, Attendance, Leave, Payroll, PayrollRun, Payslip } from './Hr.jsx'
 import { AccOverview, AccLedger, AccBills, AccAccounts } from './Accounting.jsx'
@@ -384,7 +385,7 @@ const NAV = [
   ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/projects', 'Projects', 'building', null, 'all'], ['/visits', 'Visits', 'visits', null, 'all'],
   ['/properties', 'Properties', 'map', null, 'wide'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
   ['/commissions', 'Sales', 'percent', null, 'more'], ['/listings', 'Listings', 'key', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
-  ['/campaigns', 'Campaigns', 'inbox', null, 'more'],
+  ['/campaigns', 'Campaigns', 'inbox', null, 'more'], ['/social', 'Social', 'calendar', 'social', 'more'],
   ['/users', 'Users', 'users', 'manage_users', 'more'], ['/settings', 'Settings', 'settings', null, 'more'], ['/audit', 'Audit', 'audit', 'audit', 'more'],
 ]
 
@@ -526,6 +527,7 @@ export default function App() {
           '/listings': <Listings />,
           '/properties': <Properties />,
           '/campaigns': <Campaigns />,
+          '/social': <Social query={query} key={query} />,
           '/import': <Import />,
         } : {}),
         ...(meta.wa?.connected ? { '/whatsapp': <WaInbox /> } : {}),

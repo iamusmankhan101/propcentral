@@ -64,6 +64,16 @@ test('company B cannot read or change company A (leads, sales, money, dealers, l
   assert.equal((await call('POST', `/payments/${pay.id}/void`, B, { note: 'x' })).status, 404)
   assert.equal((await call('POST', `/allotments/${allotment}/cancel`, B, { note: 'x' })).status, 404)
   assert.deepEqual(await json(await call('GET', '/collections', B)), [])
+  // collections: overdue grouped by age and the booking papers checklist
+  const row = (await json(await call('GET', '/collections', A))).find(r => r.id === allotment)
+  assert.ok(row.overdue > 0 && row.overdue_since, 'the plan started in the past, so something is overdue')
+  assert.equal(row.days_late, Math.round((Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(row.overdue_since)) / 864e5))
+  assert.ok(['1–30 days', '31–60 days', '61–90 days', 'Over 90 days'].includes(row.age))
+  assert.equal(row.docs_done, 0)
+  const ticked = await json(await call('POST', `/allotments/${allotment}/checklist`, A, { item: 'Buyer CNIC copy', done: true }))
+  assert.ok(ticked.checklist.find(i => i.item === 'Buyer CNIC copy').done_at)
+  assert.equal((await json(await call('GET', '/collections', A))).find(r => r.id === allotment).docs_done, 1)
+  assert.equal((await call('POST', `/allotments/${allotment}/checklist`, B, { item: 'Buyer CNIC copy', done: false })).status, 404, "B cannot touch A's papers")
   assert.deepEqual(await json(await call('GET', '/commissions', B)), [])
   assert.ok((await json(await call('GET', '/commissions', A))).length >= 1)
 

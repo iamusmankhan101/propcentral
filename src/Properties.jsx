@@ -36,6 +36,10 @@ export default function Properties() {
   const [selOverlay, setSelOverlay] = useState(null)
   const [placing, setPlacing] = useState(null) // { mode: 'pin' | 'outline', target: 'new' | 'property' | 'plot' | 'area' | 'area-redraw' }
   const [draft, setDraft] = useState(null) // { kind: 'property', lat, lng } or { kind: 'area', outline } waiting for its form
+  const [search, setSearch] = useState(null) // ring drawn with "Find in area"
+  const [show, setShow] = useState({}) // map layers: listings, demand, price, schools
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [insights] = useApi(search || show.listings || show.demand || show.price ? '/map/insights' : null)
   const { run, error } = useAction()
   const set = k => e => setF({ ...f, [k]: e.target.value })
   const area = areas?.find(a => a.id === +f.area)
@@ -49,6 +53,7 @@ export default function Properties() {
   const place = pos => {
     const t = placing.target
     if (t === 'new') { setPlacing(null); return setDraft({ kind: 'property', city, lat: pos.lat, lng: pos.lng }) }
+    if (t === 'search') { setPlacing(null); setSel(null); return setSearch(pos.outline) }
     if (t === 'area') { setPlacing(null); return setDraft({ kind: 'area', outline: pos.outline }) }
     if (t === 'overlay') return run(async () => { // corners dragged by hand, or moved by the transform the matched points describe
       const o = overlays.find(x => x.id === placing.id)
@@ -137,7 +142,7 @@ export default function Properties() {
       <div className={'inv' + (mapFull ? ' map-inv full-map' : '')}>
         {view === 'map' || layer === 'societies'
           ? <Suspense fallback={<div className="prop-map" />}><PropertyMap key={mapMode} rows={shown} areas={areas} overlays={overlays} layer={layer} city={city} mode={mapMode} bearing={mapBearing} onCity={setCity} onMode={setMapMode} sel={sel} selArea={selArea} selectedArea={areas?.find(a => a.id === selArea)} selectedOverlay={overlays?.find(o => o.id === selOverlay)} onSelect={id => { setSelOverlay(null); setDraft(null); setSel(id) }}
-            onSelectArea={id => { setSelOverlay(null); setSelArea(id) }} onSelectOverlay={id => { setSel(null); setSelOverlay(id) }} onOverlayAction={overlayAction} onAreaAction={areaAction} placing={placing} onPlace={place} onCancel={() => setPlacing(null)} clean={mapFull} /></Suspense>
+            onSelectArea={id => { setSelOverlay(null); setSelArea(id) }} onSelectOverlay={id => { setSel(null); setSelOverlay(id) }} onOverlayAction={overlayAction} onAreaAction={areaAction} search={search} insights={insights} show={show} placing={placing} onPlace={place} onCancel={() => setPlacing(null)} clean={mapFull} /></Suspense>
           : <div className="card scroll">
             <table>
               <thead><tr><th></th><th>Property</th><th>Owner</th><th>Tenant</th><th>Rent</th><th>Lease ends</th><th>Overdue</th></tr></thead>
@@ -159,7 +164,17 @@ export default function Properties() {
           </div>}
         {!mapFull && <div className="inv-panel">{panel}</div>}
       </div>
-      {mapFull && <MapBottomNav layer={layer} view={view} city={city} mode={mapMode} onLayer={k => { setLayer(k); setPlacing(null); setDraft(null); setShowMapTools(false) }} onView={setView} onCity={setCity} onMode={setMapMode} onRotate={delta => setMapBearing(b => (b + delta + 360) % 360)} onAdd={startAdd} onDraw={startDrawSociety} onUpload={() => setShowMapTools(true)} disabled={!!placing} />}
+      {mapFull && <MapBottomNav layer={layer} view={view} city={city} mode={mapMode} onLayer={k => { setLayer(k); setPlacing(null); setDraft(null); setShowMapTools(false) }} onView={setView} onCity={setCity} onMode={setMapMode} onRotate={delta => setMapBearing(b => (b + delta + 360) % 360)} onAdd={startAdd} onDraw={startDrawSociety} onUpload={() => setShowMapTools(true)} disabled={!!placing}
+        onFind={() => { setLayer('properties'); setView('map'); setSearch(null); setPlacing({ mode: 'outline', target: 'search' }) }} onLayers={() => setLayersOpen(!layersOpen)} />}
+      {mapFull && layersOpen && <div className="map-tools-panel map-layers">
+        <button className="map-tools-close" onClick={() => setLayersOpen(false)} aria-label="Close layers">×</button>
+        <h3>Map layers</h3>
+        {[['listings', 'Partner listings (approximate area only)'], ['demand', 'Buyer demand (open leads naming the area)'], ['price', 'Average asking price (sale listings)'], ['schools', 'Schools, colleges and universities']].map(([k, l]) => (
+          <label key={k} className="check"><input type="checkbox" checked={!!show[k]} onChange={e => setShow({ ...show, [k]: e.target.checked })} /> {l}</label>
+        ))}
+        <p className="muted small">Listings, demand and prices are counted per society / phase / block, so draw the areas under Societies first.</p>
+      </div>}
+      {mapFull && search && <AreaResults ring={search} rows={(rows || []).filter(p => (p.city || 'Lahore') === city)} insights={insights} onPick={id => { setSearch(null); setSel(id) }} onClear={() => setSearch(null)} />}
       {mapFull && layer === 'societies' && showMapTools && <div className="map-tools-panel">
         <button className="map-tools-close" onClick={() => setShowMapTools(false)} aria-label="Close map tools">×</button>
         <SocietyMaps overlays={overlays || []} areas={areas || []} area={areas?.find(a => a.id === selArea)} placing={placing} reload={reloadOverlays}
@@ -169,7 +184,40 @@ export default function Properties() {
   )
 }
 
-function MapBottomNav({ layer, view, city, mode, onLayer, onView, onCity, onMode, onRotate, onAdd, onDraw, onUpload, disabled }) {
+// Results of "Find in area": own properties inside the drawn area and partner listings whose area centre falls in it,
+// with a shortlist to send the buyer. Partner listings never show an exact address.
+function AreaResults({ ring, rows, insights, onPick, onClear }) {
+  const mine = rows.filter(p => p.lat != null && inPolygon([p.lng, p.lat], ring))
+  const partner = (insights || []).filter(a => inPolygon(a.center, ring)).flatMap(a => a.listings.map(l => ({ ...l, areaName: a.name })))
+  const [picked, setPicked] = useState({})
+  const line = x => x.kind === 'mine' ? `${propLabel(x.p)} · ${x.p.kind}${x.p.size ? ` · ${+x.p.size} ${x.p.uom}` : ''}`
+    : `${x.l.title || x.l.property_type} · ${x.l.areaName}${x.l.size ? ` · ${+x.l.size} ${x.l.uom || ''}` : ''}${x.l.bedrooms ? ` · ${x.l.bedrooms} bed` : ''} · PKR ${pkr(x.l.price)}${x.l.purpose === 'Rent' ? '/month' : ''} (${x.l.purpose.toLowerCase()})`
+  const items = [...mine.map(p => ({ key: 'p' + p.id, kind: 'mine', p })), ...partner.map(l => ({ key: 'l' + l.id, kind: 'partner', l }))]
+  const chosen = items.filter(x => picked[x.key])
+  const text = 'Properties for you:\n\n' + chosen.map((x, i) => `${i + 1}. ${line(x)}`).join('\n') + '\n\nReply with the numbers you want to see and we will plan the visit.'
+  return (
+    <div className="map-tools-panel area-results">
+      <button className="map-tools-close" onClick={onClear} aria-label="Clear the search area">×</button>
+      <h3>In this area <span className="count">{items.length}</span></h3>
+      {!insights && <p className="muted small">Loading partner listings…</p>}
+      {!items.length && insights && <p className="muted">Nothing in this area. Draw a wider area or turn on the layers to see demand and prices around it.</p>}
+      <ul className="plain">
+        {items.map(x => (
+          <li key={x.key} className="row">
+            <input type="checkbox" checked={!!picked[x.key]} onChange={e => setPicked({ ...picked, [x.key]: e.target.checked })} aria-label="Add to shortlist" />
+            {x.kind === 'mine' ? <a href="#" onClick={e => { e.preventDefault(); onPick(x.p.id) }}>{line(x)}</a> : <span>{line(x)} <small className="muted">· partner</small></span>}
+          </li>
+        ))}
+      </ul>
+      {items.length > 0 && <div className="row">
+        <a className={'button' + (chosen.length ? '' : ' disabled')} aria-disabled={!chosen.length} href={chosen.length ? 'https://wa.me/?text=' + encodeURIComponent(text) : undefined} target="_blank" rel="noreferrer">Share shortlist ({chosen.length})</a>
+        <button className="ghost" onClick={() => setPicked(Object.fromEntries(items.map(x => [x.key, true])))}>Select all</button>
+      </div>}
+    </div>
+  )
+}
+
+function MapBottomNav({ layer, view, city, mode, onLayer, onView, onCity, onMode, onRotate, onAdd, onDraw, onUpload, onFind, onLayers, disabled }) {
   return <div className="map-bottom-nav">
     <button className={layer === 'properties' ? 'on' : ''} onClick={() => onLayer('properties')}>Properties</button>
     <button className={layer === 'societies' ? 'on' : ''} onClick={() => onLayer('societies')}>Societies</button>
@@ -178,6 +226,7 @@ function MapBottomNav({ layer, view, city, mode, onLayer, onView, onCity, onMode
     <button className={mode === '2d' ? 'on' : ''} onClick={() => onMode('2d')}>2D</button>
     <button className={mode === '3d' ? 'on' : ''} onClick={() => onMode('3d')}>3D</button>
     <button className="rotate-button" onClick={() => onRotate(-30)} title="Rotate left" aria-label="Rotate left">↺</button><button className="rotate-button" onClick={() => onRotate(30)} title="Rotate right" aria-label="Rotate right">↻</button>
+    {layer === 'properties' && <><button onClick={onFind} disabled={disabled}>Find in area</button><button onClick={onLayers}>Layers</button></>}
     {layer === 'properties' ? <button onClick={onAdd} disabled={disabled}>+ Add property</button> : <><button onClick={onDraw} disabled={disabled}>+ Add society</button><button onClick={onUpload} disabled={disabled}>Upload map</button></>}
     <button className={view === 'list' ? 'on' : ''} onClick={() => onView('list')}>List</button>
   </div>

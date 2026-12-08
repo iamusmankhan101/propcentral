@@ -261,3 +261,106 @@ export function fitCorners(ring, w, h) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = wd / k / 2, hy = ht / 2
   return [[cx - hx, cy + hy], [cx + hx, cy + hy], [cx + hx, cy - hy], [cx - hx, cy - hy]]
 }
+
+// ---- smart paste: a forwarded WhatsApp message / portal enquiry -> lead form fields ----
+const CITIES = ['Lahore', 'Karachi', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan', 'Gujranwala', 'Sialkot', 'Peshawar', 'Quetta', 'Hyderabad', 'Bahawalpur', 'Sargodha', 'Gujrat', 'Abbottabad']
+const TYPE_WORDS = [['Apartment', /\b(apartments?|flats?)\b/i], ['House', /\b(house|home|villa|bungalow|ghar)\b/i], ['Shop', /\bshops?\b/i],
+  ['Office', /\boffices?\b/i], ['File', /\bfiles?\b/i], ['Plot', /\bplots?\b/i]]
+// "1.5 crore", "50 lac", "80 lakh", "2cr", "1.2 million", "5,000,000"
+const MONEY = /(\d+(?:[.,]\d+)*)\s*(crores?|cr|lacs?|lakhs?|lakh|lac|l|millions?|mn|m|k)?\b/i
+const money = (n, unit = '') => {
+  const v = parseFloat(String(n).replace(/,/g, ''))
+  const u = unit.toLowerCase()
+  const mult = /^(crores?|cr)$/.test(u) ? 1e7 : /^(lacs?|lakhs?|l)$/.test(u) ? 1e5 : /^(millions?|mn|m)$/.test(u) ? 1e6 : u === 'k' ? 1e3 : 1
+  return Math.round(v * mult)
+}
+
+export function parseLeadText(text, { projects = [], propertyTypes = [] } = {}) {
+  const out = {}
+  let lines = String(text || '').split(/\r?\n/)
+  // WhatsApp export prefixes: "[12/05/2026, 10:31] Ali Khan: msg" or "12/05/2026, 10:31 - Ali Khan: msg"
+  const prefix = /^\s*\[?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\]?\s*(?:-\s*)?([^:]{1,40}):\s*/i
+  lines = lines.map(l => {
+    const m = l.match(prefix)
+    if (!m) return l
+    const who = m[1].trim()
+    if (!out.name && !/\d{5}/.test(who)) out.name = who
+    else if (/\d{5}/.test(who)) out.phone ??= who
+    return l.slice(m[0].length)
+  })
+  const body = lines.join('\n').trim()
+  const field = re => body.match(re)?.[1]?.trim()
+
+  const named = field(/\bname\s*[:\-]\s*([^\n,]{2,40})/i) || field(/\b(?:my name is|this is|i am|i'm|main)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})/)
+  if (named) out.name = named.replace(/\s+(here|from)\b.*$/i, '')
+  const phone = body.match(/(?:\+|00)?92[\s-]?3\d{2}[\s-]?\d{7}|\b03\d{2}[\s-]?\d{7}\b/)
+  if (phone) out.phone = phone[0].replace(/[\s-]/g, '')
+  else if (out.phone) out.phone = out.phone.replace(/[^\d+]/g, '')
+  const email = body.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)
+  if (email) out.email = email[0]
+
+  const city = CITIES.find(c => new RegExp(`\\b${c}\\b`, 'i').test(body))
+  if (city) out.city = city
+  const project = [...projects].sort((a, b) => b.length - a.length).find(p => p && body.toLowerCase().includes(p.toLowerCase()))
+  if (project) out.project = project
+  const type = TYPE_WORDS.find(([t, re]) => (!propertyTypes.length || propertyTypes.includes(t)) && re.test(body))
+  if (type) out.property_type = type[0]
+  if (/\b(for rent|on rent|rental|kiraye|kiraya)\b/i.test(body)) out.lead_type = /\b(want to give|giving|my (house|flat|shop)|owner)\b/i.test(body) ? 'landlord' : 'tenant'
+  else if (/\b(sell|selling|for sale by owner|want to sale|bechna)\b/i.test(body)) out.lead_type = 'seller'
+  else if (/\binvest(ment|or)?\b/i.test(body)) out.lead_type = 'investor'
+  if (/\b(installments?|instalments?|qist|easy plan|payment plan)\b/i.test(body)) out.payment_pref = 'installment'
+  else if (/\bcash\b/i.test(body)) out.payment_pref = 'cash'
+
+  // budget: "budget 50-60 lac", "between 1 and 1.5 crore", "under 2 crore", "1.5 crore"
+  const b = body.match(new RegExp(`(?:budget|range|price|demand|upto|up to|under|around|between|max)[^\\d\\n]{0,15}${MONEY.source}(?:\\s*(?:-|to|and)\\s*${MONEY.source})?`, 'i'))
+    || body.match(new RegExp(`${MONEY.source.replace('?\\b', '\\b')}(?:\\s*(?:-|to)\\s*${MONEY.source})?`, 'i'))
+  if (b && (b[2] || b[4] || /budget|range|price|demand|under|upto|up to|around|between|max/i.test(b[0]))) {
+    const [lo, hi] = b[3] ? [money(b[1], b[2] || b[4] || ''), money(b[3], b[4] || b[2] || '')] : [null, money(b[1], b[2] || '')]
+    const after = body.slice(b.index + b[0].length, b.index + b[0].length + 8)
+    if (hi >= (out.lead_type === 'tenant' ? 5e3 : 1e5)) { // below that it is a size or a phone fragment (rent is monthly, so lower)
+      if (lo) out.budget_min = lo
+      if (/\b(under|upto|up to|max|within)\b/i.test(b[0]) || /^\s*(tak|max|or less)\b/i.test(after) || lo) out.budget_max = hi
+      else out.budget_min = out.budget_max = hi
+    }
+  }
+  const size = body.match(/(\d+(?:\.\d+)?)\s*(marla|kanal|sq\.?\s?ft|square feet|sq\.?\s?yd|yards?)\b/i)
+  const extra = size ? `Size: ${size[1]} ${size[2]}` : ''
+  out.remarks = [extra, body].filter(Boolean).join('\n').slice(0, 1000)
+  return out
+}
+
+// ---- Today: one ranked call list, each lead with the reason it is on the list ----
+// leads: open leads in scope; visits: today's scheduled visits; holds: units on hold with hold_until.
+// One row per lead: its most urgent reason first, the others listed after it. Lead score breaks ties.
+const hm = iso => new Date(iso).toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Karachi' })
+const ago = ms => (ms < 36e5 ? `${Math.max(1, Math.round(ms / 6e4))} min` : ms < 1728e5 ? `${Math.round(ms / 36e5)} h` : `${Math.round(ms / 864e5)} days`)
+export function rankToday({ leads = [], visits = [], holds = [] }, nowMs = Date.now()) {
+  const endOfDay = new Date(nowMs + 5 * 36e5); endOfDay.setUTCHours(23, 59, 59, 999) // Pakistan day (UTC+5)
+  const eod = endOfDay.getTime() - 5 * 36e5
+  const by = new Map()
+  const add = (lead, priority, reason, kind) => {
+    if (!lead) return
+    const r = by.get(lead.id) || { lead, reasons: [], priority: 0, kind }
+    r.reasons.push([priority, reason])
+    if (priority > r.priority) Object.assign(r, { priority, kind })
+    by.set(lead.id, r)
+  }
+  const leadOf = new Map(leads.map(l => [l.id, l]))
+  for (const l of leads) {
+    const created = Date.parse(l.assigned_at || l.created_at)
+    if (!l.first_contact_at) add(l, 100 + Math.min(60, (nowMs - created) / 6e4 / 10), `New lead waiting ${ago(nowMs - created)}, not called yet`, 'new')
+    const next = l.next_action_at && Date.parse(l.next_action_at)
+    if (next && next < nowMs) add(l, 80 + Math.min(24, (nowMs - next) / 36e5), `Follow-up overdue by ${ago(nowMs - next)}`, 'overdue')
+    else if (next && next <= eod) add(l, 50, `Follow-up due at ${hm(l.next_action_at)}`, 'due')
+    const last = Date.parse(l.last_activity_at || l.created_at)
+    if ((l.score || 0) >= 50 && nowMs - last > 3 * 864e5) add(l, 40 + l.score / 10, `Hot lead (score ${l.score}), no contact for ${ago(nowMs - last)}`, 'hot')
+  }
+  for (const v of visits) add(leadOf.get(v.lead_id), 70, `Site visit at ${v.site} today ${hm(v.scheduled_at)}: confirm they are coming`, 'visit')
+  for (const h of holds) {
+    const until = Date.parse(h.hold_until)
+    if (until - nowMs < 864e5) add(leadOf.get(h.lead_id), 75, `Hold on ${h.label} ${until < nowMs ? 'has expired' : 'expires at ' + hm(h.hold_until)}: get the token or release it`, 'hold')
+  }
+  return [...by.values()]
+    .map(r => ({ ...r, reasons: r.reasons.sort((a, b) => b[0] - a[0]).map(x => x[1]), rank: r.priority + (r.lead.score || 0) / 100 }))
+    .sort((a, b) => b.rank - a.rank)
+}

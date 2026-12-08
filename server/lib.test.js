@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { base32, totp, checkTotp } from './totp.js'
-import { normalizePhone, pickAgent, ruleMatches, workingMinutes, slaLevel, distanceM, parseCsv, addMonths, buildSchedule, allocate, rentSchedule, daysLeft, inPolygon, areasAt, fitTransform, fitCorners, passwordProblem, groupCampaigns } from './lib.js'
+import { normalizePhone, pickAgent, ruleMatches, workingMinutes, slaLevel, distanceM, parseCsv, addMonths, buildSchedule, allocate, rentSchedule, daysLeft, inPolygon, areasAt, fitTransform, fitCorners, passwordProblem, groupCampaigns, parseLeadText, rankToday } from './lib.js'
 
 test('phone normalization', () => {
   for (const p of ['0300-1234567', '+92 300 1234567', '923001234567', '00923001234567', '3001234567'])
@@ -145,4 +145,34 @@ test('society map alignment', () => {
   assert.throws(() => fitTransform([[[0, 0], [0, 0]], [[1, 1], [1, 1]], [[2, 2], [2, 2]]]), /line/)
   const c = fitCorners([[74, 31], [74.02, 31], [74.02, 31.01], [74, 31.01]], 1000, 1000)
   assert.ok(c[0][0] < c[1][0] && c[0][1] > c[3][1]) // top-left is left of top-right and above bottom-left
+})
+
+test('smart paste reads a WhatsApp message into lead fields', () => {
+  const o = { projects: ['DHA Phase 6', 'Reva'], propertyTypes: ['Plot', 'House', 'Apartment'] }
+  const a = parseLeadText('[12/05/2026, 10:31] Ali Khan: need a 10 marla house in DHA Phase 6 Lahore, budget 5-6 crore, cash. 0300-1234567', o)
+  assert.deepEqual([a.name, a.phone, a.city, a.project, a.property_type, a.payment_pref, a.budget_min, a.budget_max],
+    ['Ali Khan', '03001234567', 'Lahore', 'DHA Phase 6', 'House', 'cash', 5e7, 6e7])
+  assert.match(a.remarks, /Size: 10 marla/)
+  const b = parseLeadText('12/05/2026, 9:05 pm - +92 333 1112223: plot chahiye Reva mein installment pe 50 lac tak', o)
+  assert.deepEqual([b.name, b.phone, b.project, b.payment_pref, b.budget_min, b.budget_max], [undefined, '+923331112223', 'Reva', 'installment', undefined, 5e6])
+  const c = parseLeadText('Name: Sara Ahmed\nflat on rent under 80k', o)
+  assert.deepEqual([c.name, c.lead_type, c.property_type, c.budget_max], ['Sara Ahmed', 'tenant', 'Apartment', 80000])
+})
+
+test('today list ranks new leads first, keeps one row per lead and gives the reasons', () => {
+  const now = Date.parse('2026-12-08T07:00:00Z') // 12:00 in Pakistan
+  const h = n => new Date(now + n * 36e5).toISOString()
+  const leads = [
+    { id: 1, created_at: h(-1), score: 0 }, // new, never called
+    { id: 2, created_at: h(-100), first_contact_at: h(-99), next_action_at: h(-5), score: 20 }, // overdue
+    { id: 3, created_at: h(-100), first_contact_at: h(-99), next_action_at: h(3), score: 0 }, // due later today
+    { id: 4, created_at: h(-300), first_contact_at: h(-299), last_activity_at: h(-100), score: 60 }, // hot, untouched 4 days
+    { id: 5, created_at: h(-300), first_contact_at: h(-299), next_action_at: h(48), last_activity_at: h(-1), score: 10 }, // nothing today
+  ]
+  const r = rankToday({ leads, visits: [{ lead_id: 3, site: 'Reva', scheduled_at: h(4) }], holds: [{ lead_id: 2, hold_until: h(2), label: 'Reva A-12' }] }, now)
+  assert.deepEqual(r.map(x => x.lead.id), [1, 2, 3, 4])
+  assert.match(r[0].reasons[0], /not called yet/)
+  assert.equal(r[1].reasons.length, 2, 'overdue follow-up and the expiring hold are one row')
+  assert.match(r[1].reasons[1], /Hold on Reva A-12/)
+  assert.match(r[2].reasons[0], /Site visit at Reva/)
 })

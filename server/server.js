@@ -10,6 +10,7 @@ import registerHr, { HR_SCHEMA } from './hr.js'
 import registerAccounting, { ACC_SCHEMA } from './accounting.js'
 import registerWhatsapp, { registerWhatsappWebhook, WA_SCHEMA } from './whatsapp.js'
 import registerTelephony, { registerTelephonyIngest, TEL_SCHEMA } from './telephony.js'
+import registerSocial, { registerSocialPublic, SOCIAL_SCHEMA } from './social.js'
 import { newSecret, checkTotp } from './totp.js'
 import { PLANS, MODULES, parseModules, planOf, planName, limitLabel, plansFor, SUPPORT_WHATSAPP } from '../shared/plans.js'
 
@@ -48,7 +49,7 @@ const dbToken = clean(process.env.CRM_DATABASE_TOKEN) || clean(process.env.TURSO
 const remote = /^(libsql|https?):/i.test(dbUrl)
 // /api/health may report where a remote database lives, but only the hostname: never the token or path
 const dbHost = remote ? (() => { try { return new URL(dbUrl.replace(/^libsql:/, 'https:')).hostname || null } catch { return null } })() : null
-const SCHEMA_VERSION = '22' // 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
+const SCHEMA_VERSION = '24' // 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
 // Every plan starts with a free trial. TRIAL_DAYS=0 is how the tests (and a demo) force the lock immediately.
 const TRIAL_DAYS = Number.isFinite(+process.env.TRIAL_DAYS) && process.env.TRIAL_DAYS !== '' ? +process.env.TRIAL_DAYS : 7
 const trialEndsAt = () => new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString()
@@ -157,6 +158,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
   db.exec(ACC_SCHEMA) // Accounting module tables (server/accounting.js)
   db.exec(WA_SCHEMA) // WhatsApp inbox and calling tables (server/whatsapp.js)
   db.exec(TEL_SCHEMA) // phone-exchange call log (server/telephony.js)
+  db.exec(SOCIAL_SCHEMA) // social planner posts (server/social.js)
 
   // columns added after first release: run the migration once per schema version, not on every cold start
   const schemaVersion = tablesReady && db.prepare(`SELECT value FROM settings WHERE key='schema_version'`).get()?.value
@@ -179,6 +181,8 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
     addColumn('allotments', 'agent_id', 'INTEGER') // who gets credit for the sale (lead owner at the time)
     addColumn('allotments', 'dealer_id', 'INTEGER')
     addColumn('allotments', 'form', 'TEXT') // booking application form: father name, address, nominee…
+    addColumn('allotments', 'checklist', 'TEXT') // booking papers received: {"item": {at, by}}
+    addColumn('leads', 'post_id', 'INTEGER') // the social post that brought the lead (server/social.js)
     addColumn('commissions', 'note', 'TEXT') // reason for a manual adjustment or cancellation
     addColumn('users', 'totp_secret', 'TEXT')
     addColumn('users', 'commission_rate', 'REAL')
@@ -284,6 +288,8 @@ const DEFAULTS = {
     hr: ['accounts', 'sales_head', 'admin', 'owner'], // HR & Payroll module: employees, attendance and leave
     payroll: ['accounts', 'admin', 'owner'], // salaries, payroll runs and payslips
     accounting: ['accounts', 'admin', 'owner'], // Accounting module: accounts, ledger, bills and reports
+    social: ['marketing', 'sales_head', 'admin', 'owner'], // Social planner: write and submit posts
+    approve_posts: ['sales_head', 'admin', 'owner'], // Social planner: approve, schedule and publish
   },
 }
 // Roles: 10 built in plus custom ones (Settings › Roles & permissions). access = which leads the role sees
@@ -353,6 +359,7 @@ function notifyPlanBlock(message, where) {
 const MODULE_IDS = MODULES.map(m => m.id)
 let waState = () => ({ connected: false, calling: false }) // replaced once the WhatsApp routes are registered
 let waTick = () => {}
+let social = { tick: async () => {}, attribute: () => {} } // set once registerSocial runs (server/social.js)
 const modulesOf = u => {
   const main = u.owner_id ? one('SELECT modules FROM users WHERE id=?', u.owner_id) : u
   const list = parseModules(main?.modules).filter(id => MODULE_IDS.includes(id))
@@ -363,7 +370,16 @@ const modulesOf = u => {
 // ---------- company letterhead ----------
 // Each company prints its own name, logo and contact lines on letters and receipts. Stored as JSON on the main account
 // (like modules), so every user under it shares it. {} means "not set": the screens fall back to the Estate Centric header.
-const BRAND_TEXT = { name: 120, tagline: 160, address: 240, phone: 60, email: 120, website: 120, signatory: 80, footer: 300 }
+const BRAND_TEXT = { name: 120, tagline: 160, address: 240, phone: 60, email: 120, website: 120, signatory: 80, footer: 300, pay_to: 400, booking_docs: 800 }
+// Papers finance collects for every booking; a company lists its own (one per line) under Settings › Letterhead
+const DEFAULT_BOOKING_DOCS = ['Buyer CNIC copy', 'Nominee CNIC copy', 'Photos', 'Signed booking application form', 'Signed payment plan', 'Allotment letter issued', 'Possession / transfer papers']
+const bookingDocs = brand => (brand.booking_docs ? brand.booking_docs.split('\n').map(x => x.trim()).filter(Boolean) : DEFAULT_BOOKING_DOCS)
+const checklistOf = (a, brand) => {
+  let done = {}
+  try { done = JSON.parse(a.checklist || '{}') || {} } catch { /* keep empty */ }
+  const items = [...new Set([...bookingDocs(brand), ...Object.keys(done)])]
+  return items.map(item => ({ item, done_at: done[item]?.at || null, done_by: done[item]?.by_name || null }))
+}
 const brandOfUser = u => {
   if (!u) return {}
   const main = u.owner_id ? one('SELECT brand FROM users WHERE id=?', u.owner_id) : u
@@ -879,12 +895,13 @@ app.post('/api/reset-password', (req, res) => {
 })
 
 // Vercel Cron entry point; replaces the 60s in-process timers when deployed serverless
-app.get('/api/cron/tick', (req, res) => {
+app.get('/api/cron/tick', async (req, res) => {
   const secret = process.env.CRON_SECRET
   if (!secret || !safeEqual(req.headers.authorization, `Bearer ${secret}`)) throw err(401, 'Unauthorized')
   leaseTick()
   slaTick()
   reportTick()
+  await social.tick()
   run('DELETE FROM rate_limits WHERE reset_at < ?', Date.now())
   run('DELETE FROM password_resets WHERE used_at IS NOT NULL OR expires_at < ?', Date.now())
   res.json({ ok: true })
@@ -928,9 +945,11 @@ app.post('/api/webhooks/facebook', async (req, res) => {
   res.sendStatus(200)
 })
 // WhatsApp Business Cloud API webhook (messages, delivery status, calls). Public like the Facebook one: Meta signs each delivery.
-registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, safeEqual, addActivity, createLead, notify, normalizePhone: L.normalizePhone, err })
+registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, safeEqual, addActivity, createLead, notify, normalizePhone: L.normalizePhone, err, attribute: (...a) => social.attribute(...a) })
 // The company's phone exchange reports each finished call here (key per company, no login).
 registerTelephonyIngest({ app, crypto, one, run, now, safeEqual, createLead, addActivity, notify, normalizePhone: L.normalizePhone, err })
+const waNumberOf = companyId => one('SELECT display_number FROM wa_config WHERE company_id=?', companyId)?.display_number
+registerSocialPublic({ app, one, run, waNumberOf })
 
 async function importFbLead(id) {
   planCap(systemAccount(), 'leads')
@@ -960,7 +979,9 @@ app.post('/api/inbound', (req, res) => {
   const keyHash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)
   rateHit(rateKey('inbound', keyHash), 600, 3600e3, 'Website form limit reached')
   planCap(systemAccount(), 'leads')
-  res.json(createLead({ ...req.body, source: req.body.source || 'Website' }))
+  const made = createLead({ ...req.body, source: req.body.source || 'Website' })
+  social.attribute(made.lead_id, [req.body.ref, req.body.remarks, req.body.message].filter(Boolean).join(' '), one('SELECT company_id FROM leads WHERE id=?', made.lead_id)?.company_id)
+  res.json(made)
 })
 
 // Client map link: plot status and size only, never customers or prices
@@ -992,7 +1013,9 @@ app.get('/api/portal/:token', (req, res) => {
       payments: all(`SELECT id, receipt_no, kind, amount, method, paid_on FROM payments WHERE allotment_id=? AND lead_id IN (SELECT id FROM leads WHERE contact_id=?) AND voided_at IS NULL ORDER BY paid_on, id`, a.id, c.id),
     }
   })
-  res.json({ name: c.name, brand: brandOfId(one('SELECT created_by FROM allotments WHERE id=?', allots[0]?.id)?.created_by), allotments: allots })
+  const brand = brandOfId(one('SELECT created_by FROM allotments WHERE id=?', allots[0]?.id)?.created_by)
+  const { booking_docs, ...shown } = brand // the internal paper list is not for buyers
+  res.json({ name: c.name, brand: shown, allotments: allots })
 })
 app.get('/api/portal/:token/receipts/:id', (req, res) => {
   const c = portalContact(req.params.token), r = receiptData(req.params.id)
@@ -1490,6 +1513,25 @@ app.post('/api/visits/:id/feedback', (req, res) => {
 })
 
 // ---- dashboard (M9) ----
+// Today: the ranked call list for the signed-in user's scope (agent: own leads, team lead: team, ...), each with its reason
+app.get('/api/today', (req, res) => {
+  const [w, p] = scope(req.user)
+  const closed = S('closed_statuses')
+  const leads = all(`SELECT l.id, l.status, l.score, l.agent_id, l.project, l.budget_max, l.created_at, l.assigned_at, l.first_contact_at, l.last_activity_at, l.next_action_at,
+    c.name, c.phone, u.name agent_name FROM leads l JOIN contacts c ON c.id=l.contact_id LEFT JOIN users u ON u.id=l.agent_id
+    WHERE l.deleted=0 AND l.status NOT IN (${closed.map(() => '?')}) AND ${w}`, ...closed, ...p)
+  const ids = leads.map(l => l.id)
+  const inIds = ids.length ? ids.join(',') : '0' // integers from our own query, safe to inline
+  const dayStart = new Date(Date.now() + 5 * 36e5); dayStart.setUTCHours(0, 0, 0, 0)
+  const from = new Date(dayStart.getTime() - 5 * 36e5).toISOString(), to = new Date(dayStart.getTime() - 5 * 36e5 + 864e5).toISOString()
+  const visits = all(`SELECT lead_id, site, scheduled_at FROM visits WHERE status='scheduled' AND scheduled_at>=? AND scheduled_at<? AND lead_id IN (${inIds})`, from, to)
+  const holds = all(`SELECT un.lead_id, un.hold_until, pr.name project, un.phase, un.block, un.street, un.unit_no FROM units un JOIN projects pr ON pr.id=un.project_id
+    WHERE un.status='On Hold' AND un.hold_until IS NOT NULL AND un.lead_id IN (${inIds})`)
+    .map(h => ({ ...h, label: [h.project, h.phase, h.block, h.street, h.unit_no].filter(Boolean).join(' ') }))
+  const items = L.rankToday({ leads, visits, holds }).slice(0, 100)
+    .map(({ lead, reasons, kind }) => ({ ...maskRow(req.user, lead), reasons, kind }))
+  res.json({ items, total: items.length })
+})
 app.get('/api/dashboard', (req, res) => {
   const q = req.query, u = req.user
   // The SPA sends calendar days picked in the business timezone; interpret them there, not as UTC days
@@ -2299,7 +2341,7 @@ app.patch('/api/units/:id', guard('manage_inventory'), (req, res) => {
 
 // M10.7-M10.8: holds and status changes are conditional UPDATEs; SQLite serializes writers, so two agents can never hold the same unit
 const holdUnit = tx((user, un, lead) => {
-  const p = projectRow(un.project_id, req.user)
+  const p = projectRow(un.project_id, user)
   if (one(`SELECT count(*) n FROM units WHERE hold_by=? AND status='On Hold'`, user.id).n >= S('max_holds_per_agent'))
     throw err(400, `You already have ${S('max_holds_per_agent')} units on hold. Release one first.`)
   const until = new Date(Date.now() + p.hold_hours * 3600e3).toISOString()
@@ -2547,6 +2589,7 @@ app.get('/api/allotments/:id/ledger', (req, res) => {
   log(req, 'view', 'ledger', a.id)
   res.json({
     allotment: maskAllot(req.user, a), schedule, paid,
+    checklist: checklistOf(a, brandOfId(req.user.id)),
     overdue: schedule.reduce((s, i) => s + (i.status === 'Overdue' ? i.amount - i.paid : 0), 0),
     fees: one(`SELECT COALESCE(sum(amount),0) n FROM payments WHERE allotment_id=? AND kind='transfer' AND voided_at IS NULL`, a.id).n,
     payments: all(`SELECT p.*, c.name payer, u.name created_by_name FROM payments p JOIN leads l ON l.id=p.lead_id JOIN contacts c ON c.id=l.contact_id
@@ -2642,16 +2685,39 @@ app.post('/api/allotments/:id/transfer', guard('payments'), (req, res) => {
 })
 
 // Collections: every active allotment with what was due by today, what came in, and the overdue gap
+app.post('/api/allotments/:id/checklist', guard('payments'), (req, res) => {
+  const a = allotmentRow(req.params.id)
+  const item = String(req.body.item || '').trim().slice(0, 120)
+  if (!item) throw err(400, 'Which paper?')
+  let done = {}
+  try { done = JSON.parse(a.checklist || '{}') || {} } catch { /* start fresh */ }
+  if (req.body.done) done[item] = { at: now(), by: req.user.id, by_name: req.user.name }
+  else delete done[item]
+  run('UPDATE allotments SET checklist=? WHERE id=?', JSON.stringify(done), a.id)
+  log(req, req.body.done ? 'doc_received' : 'doc_unmarked', 'allotment', a.id, { item })
+  res.json({ checklist: checklistOf({ checklist: JSON.stringify(done) }, brandOfId(req.user.id)) })
+})
+
+// Overdue grouped by age: how many days the oldest unpaid installment is late (payments are applied oldest first)
+const AGE_BUCKETS = [[30, '1–30 days'], [60, '31–60 days'], [90, '61–90 days'], [Infinity, 'Over 90 days']]
 app.get('/api/collections', guard('payments'), (req, res) => {
-  const t = today()
-  res.json(all(`SELECT a.id, a.allotment_no, a.price, a.lead_id, a.project_id, p.name project, un.phase, un.block, un.street, un.unit_no, c.name client, c.phone,
+  const t = today(), brand = brandOfId(req.user.id)
+  const rows = (all(`SELECT a.id, a.allotment_no, a.price, a.lead_id, a.project_id, p.name project, un.phase, un.block, un.street, un.unit_no, c.name client, c.phone,
       (SELECT count(*) FROM installments WHERE allotment_id=a.id) plan,
       (SELECT COALESCE(sum(amount),0) FROM installments WHERE allotment_id=a.id AND due_date<?) due,
       (SELECT min(due_date) FROM installments WHERE allotment_id=a.id AND due_date>=?) next_due,
       (SELECT ${PAID_SUM} FROM payments WHERE allotment_id=a.id AND voided_at IS NULL) paid
     FROM allotments a JOIN units un ON un.id=a.unit_id JOIN projects p ON p.id=a.project_id JOIN leads l ON l.id=a.lead_id JOIN contacts c ON c.id=l.contact_id
     WHERE a.status='active' AND l.company_id=? ORDER BY p.name, a.id`, t, t, coOf(req.user))
-    .map(r => maskAllot(req.user, { ...r, overdue: Math.max(0, r.due - r.paid), balance: r.price - r.paid })))
+    .map(r => {
+      const overdue = Math.max(0, r.due - r.paid)
+      const late = overdue ? L.allocate(all('SELECT due_date, amount FROM installments WHERE allotment_id=? ORDER BY due_date, id', r.id), r.paid, t).find(i => i.status === 'Overdue') : null
+      const days_late = late ? Math.round((Date.parse(t) - Date.parse(late.due_date)) / 864e5) : 0
+      const docs = checklistOf(one('SELECT checklist FROM allotments WHERE id=?', r.id), brand)
+      return maskAllot(req.user, { ...r, overdue, balance: r.price - r.paid, overdue_since: late?.due_date || null, days_late,
+        age: late ? AGE_BUCKETS.find(([d]) => days_late <= d)[1] : null, docs_done: docs.filter(d => d.done_at).length, docs_total: docs.length })
+    }))
+  res.json(rows)
 })
 
 // ---- portal link, booking form ----
@@ -2660,7 +2726,7 @@ app.post('/api/allotments/:id/portal', guard('payments'), (req, res) => {
   const token = !c.portal_token || req.body.reset ? crypto.randomBytes(24).toString('hex') : c.portal_token
   run('UPDATE contacts SET portal_token=? WHERE id=?', token, c.id)
   log(req, req.body.reset ? 'portal_reset' : 'portal_link', 'contact', c.id)
-  res.json({ token, name: c.name, phone: c.phone })
+  res.json({ token, name: c.name, phone: c.phone, pay_to: brandOfId(req.user.id).pay_to || '' })
 })
 
 const FORM_FIELDS = ['father_name', 'dob', 'occupation', 'address', 'nominee_name', 'nominee_relation', 'nominee_cnic', 'nominee_phone', 'nominee_address']
@@ -3397,6 +3463,46 @@ function retagArea(a, u) { // every pinned property inside the area gets its nam
     if (L.inPolygon([p.lng, p.lat], ring)) run(`UPDATE properties SET ${col}=?, updated_at=? WHERE id=?`, a.name, now(), p.id)
 }
 app.get('/api/areas', (req, res) => res.json(areaList(req.user)))
+
+// ---- location insights for the map: per society / phase / block ----
+// Listings and leads carry the area as text, so they are matched to a drawn area by name. A partner listing is shown at its area's
+// centre, never at an exact address. Demand = open leads in the user's scope that name the area in their locations, project or remarks.
+const centroid = ring => ring.reduce(([x, y], [a, b]) => [x + a / ring.length, y + b / ring.length], [0, 0])
+app.get('/api/map/insights', (req, res) => {
+  const areas = areaList(req.user)
+  const [w, p] = scope(req.user), closed = S('closed_statuses')
+  const leads = all(`SELECT lower(COALESCE(l.locations,'') || ' ' || COALESCE(l.project,'') || ' ' || COALESCE(l.remarks,'')) t FROM leads l
+    WHERE l.deleted=0 AND l.status NOT IN (${closed.map(() => '?')}) AND ${w}`, ...closed, ...p)
+  const listings = all(`SELECT id, purpose, property_type, title, area, size, uom, price, bedrooms FROM listings WHERE company_id=? AND status='Available'`, coOf(req.user))
+  const named = name => new RegExp(`\\b${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
+  const out = areas.map(a => {
+    const re = named(a.name)
+    const mine = listings.filter(l => l.area && re.test(l.area.toLowerCase()))
+    const sale = mine.filter(l => l.purpose === 'Sale' && l.price)
+    return { id: a.id, name: a.name, kind: a.kind, center: centroid(a.outline), demand: leads.filter(l => re.test(l.t)).length,
+      avg_price: sale.length ? Math.round(sale.reduce((s, l) => s + l.price, 0) / sale.length) : null, listings: mine }
+  })
+  res.json(out)
+})
+
+// Schools, colleges and universities from OpenStreetMap for the visible map box (proxied: the page may only talk to this server)
+const schoolCache = new Map()
+app.get('/api/map/schools', async (req, res) => {
+  const b = String(req.query.bbox || '').split(',').map(Number) // south,west,north,east
+  if (b.length !== 4 || b.some(n => !isFinite(n)) || Math.abs(b[2] - b[0]) > 0.5 || Math.abs(b[3] - b[1]) > 0.5) throw err(400, 'Zoom in to see schools')
+  const key = b.map(n => n.toFixed(2)).join(',')
+  if (!schoolCache.has(key)) {
+    const q = `[out:json][timeout:20];nwr["amenity"~"^(school|college|university)$"](${key});out center 300;`
+    const r = await fetch(process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q),
+      headers: { 'content-type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(25e3) }).catch(() => null)
+    if (!r?.ok) throw err(502, 'School data is not available right now. Try again in a minute.')
+    const d = await r.json()
+    if (schoolCache.size > 200) schoolCache.clear() // ponytail: crude cap, the map asks for few boxes
+    schoolCache.set(key, (d.elements || []).map(e => ({ name: e.tags?.['name:en'] || e.tags?.name || 'School', kind: e.tags?.amenity,
+      lng: e.lon ?? e.center?.lon, lat: e.lat ?? e.center?.lat })).filter(e => e.lat != null))
+  }
+  res.json(schoolCache.get(key))
+})
 app.post('/api/areas', (req, res) => {
   if (!canAreas(req.user)) throw err(403, 'You do not have permission for this')
   const name = String(req.body.name || '').trim(), { kind } = req.body
@@ -3636,6 +3742,7 @@ app.get('/sw.js', (_req, res) => res.sendFile(path.join(dist, 'sw.js'), { header
 registerHr({ app, one, all, run, tx, err, log, can, modulesOf, today, now, brandOfId })
 registerAccounting({ app, one, all, run, tx, err, log, can, modulesOf, today, now })
 registerTelephony({ app, crypto, one, all, run, err, can, now, scopedLead })
+social = registerSocial({ app, crypto, one, all, run, now, err, guard, log, notify, can, coOf, projectRow, pricedUnits, fbConf, graph, defaultCompanyId, waNumberOf })
 const wa = registerWhatsapp({ app, crypto, one, all, run, err, log, can, now, addActivity, notify, scope, scopedLead })
 waState = wa.state
 waTick = wa.tick

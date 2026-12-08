@@ -16,6 +16,7 @@ export default function Portal({ token, receipt }) {
       <Letterhead brand={d.brand} />
       <h2>Assalam-o-Alaikum, {d.name}</h2>
       <p className="muted">Your plots, payment schedule and receipts. Keep this link private.</p>
+      {d.brand?.pay_to && <div className="card"><h3>How to pay</h3><p className="pre-line">{d.brand.pay_to}</p></div>}
       {d.allotments.map(a => {
         const overdue = a.schedule.reduce((s, i) => s + (i.status === 'Overdue' ? i.amount - i.paid : 0), 0)
         const next = a.schedule.find(i => i.status !== 'Paid')

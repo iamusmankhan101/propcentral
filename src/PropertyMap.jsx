@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useMeta } from './api.js'
+import { useMeta, api } from './api.js'
 import { STATUS_COLOR, propLabel } from './Properties.jsx'
 const MAP_LOCATIONS = {
   Lahore: { center: [74.3436, 31.5204], country: 'pk' },
@@ -16,7 +16,7 @@ const polygon = ring => ({ type: 'Polygon', coordinates: [[...ring, ring[0]]] })
 //  - a pin per property, plus its plot outline, coloured by lease status
 // layer 'properties' | 'societies' decides what clicks select. placing = { mode: 'pin' | 'outline', target } turns clicks into a position or outline.
 // overlays = uploaded society maps drawn under everything; placing.mode 'match' collects [map spot, real spot] pairs to align one.
-export default function PropertyMap({ rows, areas, overlays, layer, sel, selArea, selectedArea, city = 'Lahore', mode = '2d', bearing = 0, onSelect, onSelectArea, onSelectOverlay, selectedOverlay, onOverlayAction, onAreaAction, placing, onPlace, onCancel, onCity, onMode, clean = false }) {
+export default function PropertyMap({ rows, areas, overlays, layer, sel, selArea, selectedArea, city = 'Lahore', mode = '2d', bearing = 0, onSelect, onSelectArea, onSelectOverlay, selectedOverlay, onOverlayAction, onAreaAction, placing, onPlace, onCancel, onCity, onMode, clean = false, search = null, insights = null, show = {} }) {
   const m = useMeta()
   const { maptiler_key: key, me } = m
   const box = useRef(), map = useRef(), live = useRef({})
@@ -57,6 +57,19 @@ export default function PropertyMap({ rows, areas, overlays, layer, sel, selArea
       m.addLayer({ id: 'plot-line', type: 'line', source: 'props', filter: isPoly, paint: { 'line-color': ['get', 'color'], 'line-width': ['case', ['get', 'sel'], 3, 1.5] } })
       m.addLayer({ id: 'pins', type: 'circle', source: 'props', filter: ['==', ['geometry-type'], 'Point'],
         paint: { 'circle-radius': ['case', ['get', 'sel'], 10, 7], 'circle-color': ['get', 'color'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } })
+      // location search: the drawn area, partner listings (approximate, area centre only), buyer demand, asking price, schools
+      for (const id of ['search', 'insight', 'schools']) m.addSource(id, { type: 'geojson', data: EMPTY })
+      m.addLayer({ id: 'search-fill', type: 'fill', source: 'search', paint: { 'fill-color': '#2f80ff', 'fill-opacity': 0.12 } })
+      m.addLayer({ id: 'search-line', type: 'line', source: 'search', paint: { 'line-color': '#2f80ff', 'line-width': 2.5 } })
+      m.addLayer({ id: 'demand', type: 'circle', source: 'insight', filter: ['>', ['get', 'demand'], 0], layout: { visibility: 'none' },
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'demand'], 1, 14, 50, 46], 'circle-color': '#ff3b30', 'circle-opacity': 0.35, 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 1.5 } })
+      m.addLayer({ id: 'partner', type: 'circle', source: 'insight', filter: ['>', ['get', 'count'], 0], layout: { visibility: 'none' },
+        paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 10, 6, 16, 120], 'circle-color': '#ff9500', 'circle-opacity': 0.25, 'circle-stroke-color': '#ff9500', 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.8 } })
+      m.addLayer({ id: 'insight-label', type: 'symbol', source: 'insight', filter: ['!=', ['get', 'label'], ''], layout: { 'text-field': ['get', 'label'], 'text-font': font || ['Noto Sans Bold'], 'text-size': 12, 'text-offset': [0, 1.6], 'text-allow-overlap': false },
+        paint: { 'text-color': '#fff', 'text-halo-color': 'rgba(0,0,0,.8)', 'text-halo-width': 1.5 } })
+      m.addLayer({ id: 'schools', type: 'circle', source: 'schools', paint: { 'circle-radius': 5, 'circle-color': '#a855f7', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } })
+      m.addLayer({ id: 'school-label', type: 'symbol', source: 'schools', minzoom: 14, layout: { 'text-field': ['get', 'name'], 'text-font': font || ['Noto Sans Bold'], 'text-size': 11, 'text-offset': [0, 1.2] },
+        paint: { 'text-color': '#f3e8ff', 'text-halo-color': 'rgba(0,0,0,.8)', 'text-halo-width': 1.2 } })
       m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#ffcc00', 'line-width': 2, 'line-dasharray': [2, 1] } })
       m.addLayer({ id: 'draft-pts', type: 'circle', source: 'draft', filter: ['==', ['geometry-type'], 'Point'],
         paint: { 'circle-radius': 6, 'circle-color': ['coalesce', ['get', 'c'], '#ffcc00'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } })
@@ -151,6 +164,40 @@ export default function PropertyMap({ rows, areas, overlays, layer, sel, selArea
     m.getSource('props').setData({ type: 'FeatureCollection', features })
   }, [ready, rows, sel])
 
+  // location search layers
+  useEffect(() => {
+    if (!ready || !map.current.getSource('search')) return
+    map.current.getSource('search').setData(search ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: polygon(search) }] } : EMPTY)
+  }, [ready, search])
+  useEffect(() => {
+    const m = map.current
+    if (!ready || !m.getSource('insight')) return
+    const fmtM = n => (n >= 1e7 ? (n / 1e7).toFixed(1) + ' cr' : n >= 1e5 ? Math.round(n / 1e5) + ' lac' : n.toLocaleString('en-PK'))
+    m.getSource('insight').setData({ type: 'FeatureCollection', features: (insights || []).map(a => ({ type: 'Feature', geometry: { type: 'Point', coordinates: a.center },
+      properties: { demand: a.demand, count: show.listings ? a.listings.length : 0,
+        label: [show.demand && a.demand && `${a.demand} buyer${a.demand === 1 ? '' : 's'}`, show.price && a.avg_price && `avg ${fmtM(a.avg_price)}`, show.listings && a.listings.length && `${a.listings.length} partner listing${a.listings.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ') } })) })
+    m.setLayoutProperty('demand', 'visibility', show.demand ? 'visible' : 'none')
+    m.setLayoutProperty('partner', 'visibility', show.listings ? 'visible' : 'none')
+  }, [ready, insights, show.demand, show.price, show.listings])
+  const [schoolNote, setSchoolNote] = useState('')
+  useEffect(() => {
+    const m = map.current
+    if (!ready || !m.getSource('schools')) return
+    if (!show.schools) { m.getSource('schools').setData(EMPTY); setSchoolNote(''); return }
+    let gone = false
+    const load = () => {
+      const b = m.getBounds()
+      if (b.getNorth() - b.getSouth() > 0.5) { setSchoolNote('Zoom in to see schools'); return }
+      setSchoolNote('Loading schools…')
+      api(`/map/schools?bbox=${[b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(n => n.toFixed(2)).join(',')}`)
+        .then(list => { if (gone) return; setSchoolNote(list.length ? '' : 'No schools mapped here'); m.getSource('schools').setData({ type: 'FeatureCollection', features: list.map(x => ({ type: 'Feature', properties: { name: x.name }, geometry: { type: 'Point', coordinates: [x.lng, x.lat] } })) }) })
+        .catch(e => !gone && setSchoolNote(e.message))
+    }
+    load()
+    m.on('moveend', load)
+    return () => { gone = true; m.off('moveend', load) }
+  }, [ready, show.schools])
+
   // first load: fit to everything drawn or pinned
   const fitted = useRef(false)
   useEffect(() => {
@@ -232,7 +279,7 @@ export default function PropertyMap({ rows, areas, overlays, layer, sel, selArea
   const pairs = Math.floor(points.length / 2)
   const what = placing?.mode === 'match'
     ? (points.length % 2 ? 'Now click the SAME spot on the satellite (green).' : `Click a clear spot on the society map, e.g. a road corner or roundabout (orange). ${pairs} matched${pairs < 2 ? ', 2+ needed' : pairs < 3 ? ', 3+ also fixes stretch' : ''}.`)
-    : { new: 'Click where the new property is.', property: 'Click the property to move its pin.', area: 'Click around the boundary, corner by corner', 'area-redraw': 'Click around the new boundary, corner by corner', plot: 'Click each corner of the plot' }[placing?.target]
+    : { search: 'Click around the area the buyer wants, corner by corner', new: 'Click where the new property is.', property: 'Click the property to move its pin.', area: 'Click around the boundary, corner by corner', 'area-redraw': 'Click around the new boundary, corner by corner', plot: 'Click each corner of the plot' }[placing?.target]
   return (
     <div className="prop-map">
       <div ref={box} className="prop-map-canvas" />
@@ -257,6 +304,7 @@ export default function PropertyMap({ rows, areas, overlays, layer, sel, selArea
           <button className="ghost" onClick={onCancel}>Cancel</button>
         </div>
       )}
+      {schoolNote && <div className="map-note">{schoolNote}</div>}
       {!clean && <div className="prop-legend">
         {layer === 'societies'
           ? Object.entries(AREA_COLOR).map(([k, c]) => <span key={k}><i className="ring" style={{ borderColor: c === '#ffffff' ? '#555' : c }} />{k}</span>)

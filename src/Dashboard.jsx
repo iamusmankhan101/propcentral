@@ -201,6 +201,39 @@ function Shortcuts() {
   )
 }
 
+// Today: who to call first and why, ranked by the server (new leads, overdue follow-ups, expiring holds, today's visits, hot leads)
+const KIND_LABEL = { new: 'New', overdue: 'Overdue', hold: 'Hold', visit: 'Visit', due: 'Due today', hot: 'Hot' }
+function TodayCalls({ showAgent }) {
+  const [d] = useApi('/today')
+  const [all, setAll] = useState(false)
+  if (!d) return null
+  const list = all ? d.items : d.items.slice(0, 8)
+  return (
+    <div className="card today">
+      <div className="row between"><h3>Today: call these first <span className="count">{d.total}</span></h3></div>
+      {!d.items.length && <p className="muted">Nothing urgent. No new, overdue or due-today leads.</p>}
+      <ol className="today-list">
+        {list.map(l => (
+          <li key={l.id} className={'today-' + l.kind}>
+            <a href={'#/leads/' + l.id} className="today-main">
+              <b>{l.name}</b> <span className={'tag today-tag ' + l.kind}>{KIND_LABEL[l.kind]}</span>
+              {showAgent && l.agent_name && <small className="muted"> · {l.agent_name}</small>}
+              <span className="today-why">{l.reasons[0]}{l.reasons.length > 1 && <small className="muted"> (+ {l.reasons.slice(1).join('; ')})</small>}</span>
+            </a>
+            {l.phone && !l.phone.includes('*') && (
+              <span className="today-acts">
+                <a className="button" href={'tel:+' + l.phone} aria-label={'Call ' + l.name}>Call</a>
+                <a className="button ghost" href={'https://wa.me/' + l.phone} target="_blank" rel="noreferrer" aria-label={'WhatsApp ' + l.name}>WhatsApp</a>
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {d.items.length > 8 && <button className="ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${d.items.length}`}</button>}
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const m = useMeta()
   const isAgent = m.me.role === 'agent'
@@ -265,6 +298,7 @@ export default function Dashboard() {
 
       {tab === 'main' && (
         <>
+          <TodayCalls showAgent={!isAgent} />
           <div className="board">
             <div>
               {isAgent ? (

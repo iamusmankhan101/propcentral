@@ -50,6 +50,8 @@ export function BrandSettings() {
       <label>Website<input name="website" defaultValue={b.website} maxLength={120} /></label>
       <label>Signatory title (printed under the signature line)<input name="signatory" defaultValue={b.signatory} maxLength={80} placeholder="e.g. Sales Director" /></label>
       <label className="wide">Footer note<textarea name="footer" rows={2} defaultValue={b.footer} maxLength={300} placeholder="e.g. Valid only with the company stamp and an authorised signature." /></label>
+      <label className="wide">How buyers pay (shown on payment requests and the buyer portal)<textarea name="pay_to" rows={3} defaultValue={b.pay_to} maxLength={400} placeholder={'e.g. Meezan Bank, Title: ABC Builders, IBAN PK00 MEZN 0000 0000 0000 0000\nSend the transfer slip on WhatsApp after paying.'} /></label>
+      <label className="wide">Booking papers checklist (one per line; blank uses the standard list)<textarea name="booking_docs" rows={5} defaultValue={b.booking_docs} maxLength={800} placeholder={'Buyer CNIC copy\nNominee CNIC copy\nPhotos\nSigned booking application form\nSigned payment plan\nAllotment letter issued\nPossession / transfer papers'} /></label>
       <div className="wide">
         <label>Logo (PNG, JPG or WebP)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={pick} /></label>
         {shown && <p><button type="button" className="ghost" onClick={() => setLogo('')}>Remove logo</button></p>}

@@ -28,6 +28,7 @@ export function Ledger({ id }) {
         <a href={'#/projects/' + a.project_id} className="muted">← {a.project}</a>
         <div className="row">
           {manage && <PortalLink a={a} />}
+          {manage && active && d.overdue > 0 && <button onClick={() => requestPayment(a, d.overdue, d.schedule.find(i => i.status === 'Overdue')?.due_date)}>Request payment</button>}
           <a className="button ghost" href={'#/booking-form/' + a.id}>Booking form</a>
           <a className="button ghost" href={'#/allotments/' + a.id}>Allotment letter</a>
           <button onClick={() => print()}>Print ledger</button>
@@ -48,6 +49,8 @@ export function Ledger({ id }) {
         </div>
         {d.fees > 0 && <small className="muted">Transfer fees received: {rs(d.fees)} (not part of the sale price)</small>}
       </div>
+
+      <Checklist a={a} items={d.checklist} reload={reload} manage={manage} />
 
       <div className="card scroll">
         <h3>Payment schedule</h3>
@@ -115,6 +118,41 @@ function PortalLink({ a }) {
       <button className="ghost" onClick={() => navigator.clipboard.writeText(url)}>Copy link</button>
       <button className="ghost danger" onClick={() => confirm('Make a new link? The old link stops working.') && get(true)}>New link</button>
     </span>
+  )
+}
+
+// Payment request: a WhatsApp message with the amount, due date, how to pay and the buyer's portal link.
+// No card gateway: the buyer pays by bank transfer and finance records the receipt as usual.
+export async function requestPayment(a, amount, since) {
+  const w = open('', '_blank') // opened before the await so the browser does not block it
+  try {
+    const r = await api(`/allotments/${a.id}/portal`, { body: { reset: false } })
+    const text = [`Dear ${r.name},`, `${rs(amount)} is ${since ? 'overdue since ' + since : 'due'} for ${a.project} ${where(a)} (${a.allotment_no}).`,
+      r.pay_to && `How to pay:\n${r.pay_to}`, `Your schedule and receipts: ${location.origin}/#/portal/${r.token}`, 'Thank you.'].filter(Boolean).join('\n\n')
+    w.location = `https://wa.me/${/\*/.test(r.phone) ? '' : r.phone}?text=${encodeURIComponent(text)}`
+  } catch (e) { w.close(); alert(e.message) }
+}
+
+function Checklist({ a, items, reload, manage }) {
+  const { run, error } = useAction()
+  const toggle = (item, done) => run(async () => { await api(`/allotments/${a.id}/checklist`, { body: { item, done } }); reload() })
+  const got = items.filter(i => i.done_at).length
+  return (
+    <div className="card">
+      <h3>Booking papers <span className="count">{got}/{items.length}</span></h3>
+      <ul className="plain checklist">
+        {items.map(i => (
+          <li key={i.item}>
+            <label className="check">
+              <input type="checkbox" checked={!!i.done_at} disabled={!manage} onChange={e => toggle(i.item, e.target.checked)} />
+              <span>{i.item}</span>
+              {i.done_at && <small className="muted"> · received {i.done_at.slice(0, 10)}{i.done_by && ' by ' + i.done_by}</small>}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error">{error}</p>}
+    </div>
   )
 }
 
@@ -241,13 +279,15 @@ export function Receipt({ id, path, back }) {
   )
 }
 
+const AGES = ['1–30 days', '31–60 days', '61–90 days', 'Over 90 days']
 export function Collections() {
   const [rows, , loadError] = useApi('/collections')
   const [show, setShow] = useState('overdue')
   if (loadError) return <p className="error">{loadError}</p>
   if (!rows) return <p className="muted">Loading…</p>
-  const sum = k => rows.reduce((s, r) => s + r[k], 0)
-  const shown = rows.filter(r => show === 'all' || (show === 'overdue' ? r.overdue > 0 : !r.plan)).sort((x, y) => y.overdue - x.overdue)
+  const sum = (k, list = rows) => list.reduce((s, r) => s + r[k], 0)
+  const shown = rows.filter(r => show === 'all' || (show === 'overdue' ? r.overdue > 0 : show === 'noplan' ? !r.plan : show === 'papers' ? r.docs_done < r.docs_total : r.age === show))
+    .sort((x, y) => y.days_late - x.days_late || y.overdue - x.overdue)
   return (
     <section>
       <div className="card ledger-tiles">
@@ -256,13 +296,28 @@ export function Collections() {
         <div><small>Outstanding</small><b>{pkr(sum('balance'))}</b></div>
         <div><small>Overdue</small><b className="error">{pkr(sum('overdue'))}</b></div>
       </div>
+      <div className="card">
+        <h3>Overdue by age</h3>
+        <div className="ledger-tiles ageing">
+          {AGES.map((age, i) => {
+            const list = rows.filter(r => r.age === age)
+            return (
+              <button key={age} className={'age-tile age-' + i + (show === age ? ' on' : '')} onClick={() => setShow(show === age ? 'overdue' : age)} aria-pressed={show === age}>
+                <small>{age}</small><b>{pkr(sum('overdue', list))}</b><small className="muted">{list.length} buyer{list.length === 1 ? '' : 's'}</small>
+              </button>
+            )
+          })}
+        </div>
+      </div>
       <div className="card scroll">
         <div className="seg small">
-          {[['overdue', `Overdue (${rows.filter(r => r.overdue > 0).length})`], ['noplan', `No plan (${rows.filter(r => !r.plan).length})`], ['all', `All (${rows.length})`]].map(([k, l]) =>
+          {[['overdue', `Overdue (${rows.filter(r => r.overdue > 0).length})`], ['papers', `Papers missing (${rows.filter(r => r.docs_done < r.docs_total).length})`],
+            ['noplan', `No plan (${rows.filter(r => !r.plan).length})`], ['all', `All (${rows.length})`]].map(([k, l]) =>
             <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{l}</button>)}
+          {AGES.includes(show) && <button className="on" onClick={() => setShow('overdue')}>{show} ×</button>}
         </div>
         <table>
-          <thead><tr><th>Allotment</th><th>Client</th><th>Price</th><th>Paid</th><th>Overdue</th><th>Next due</th><th></th></tr></thead>
+          <thead><tr><th>Allotment</th><th>Client</th><th>Price</th><th>Paid</th><th>Overdue</th><th>Days late</th><th>Next due</th><th>Papers</th><th></th></tr></thead>
           <tbody>
             {shown.map(r => (
               <tr key={r.id}>
@@ -271,11 +326,16 @@ export function Collections() {
                 <td className="nowrap">{pkr(r.price)}</td>
                 <td className="nowrap">{pkr(r.paid)}</td>
                 <td className={'nowrap' + (r.overdue ? ' error' : '')}>{r.overdue ? pkr(r.overdue) : '—'}</td>
+                <td className="nowrap">{r.days_late ? <span title={'Oldest unpaid installment due ' + r.overdue_since}>{r.days_late}</span> : '—'}</td>
                 <td className="nowrap">{r.plan ? r.next_due || 'Plan complete' : <span className="warn">No plan</span>}</td>
-                <td><a className="button ghost" href={'#/ledger/' + r.id}>Ledger</a></td>
+                <td className={'nowrap' + (r.docs_done < r.docs_total ? ' warn' : ' ok')}>{r.docs_done}/{r.docs_total}</td>
+                <td className="nowrap row">
+                  {r.overdue > 0 && <button className="ghost" onClick={() => requestPayment(r, r.overdue, r.overdue_since)}>Request payment</button>}
+                  <a className="button ghost" href={'#/ledger/' + r.id}>Ledger</a>
+                </td>
               </tr>
             ))}
-            {!shown.length && <tr><td colSpan="7" className="muted">{show === 'overdue' ? 'Nothing overdue.' : 'Nothing here.'}</td></tr>}
+            {!shown.length && <tr><td colSpan="9" className="muted">{show === 'overdue' ? 'Nothing overdue.' : 'Nothing here.'}</td></tr>}
           </tbody>
         </table>
       </div>

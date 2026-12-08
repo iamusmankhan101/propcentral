@@ -48,7 +48,7 @@ function configState(c) {
 }
 
 // Public part: Meta calls this with no login, so it is registered before the auth middleware and proves who sent it by signature.
-export function registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, safeEqual, addActivity, createLead, notify, normalizePhone, err }) {
+export function registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, safeEqual, addActivity, createLead, notify, normalizePhone, err, attribute = () => {} }) {
   const cfgByPhoneId = id => one('SELECT * FROM wa_config WHERE phone_number_id=?', String(id))
 
   // lead for a customer's number inside this company: their open lead, else a new "WhatsApp" lead that goes through normal assignment
@@ -71,6 +71,7 @@ export function registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, s
     const inserted = run(`INSERT OR IGNORE INTO wa_messages(company_id,lead_id,wa_id,direction,kind,body,status,created_at) VALUES(?,?,?,?,?,?,?,?)`,
       cfg.company_id, lead.id, m.id, 'in', m.type === 'text' ? 'text' : m.type || 'other', body, 'received', now()).changes
     if (!inserted) return // Meta retries deliveries; one message is stored once
+    attribute(lead.id, body, cfg.company_id) // "ref CODE" from a social post's tracking link
     const reply = m.interactive?.call_permission_reply
     if (reply) {
       const yes = reply.response === 'accept'

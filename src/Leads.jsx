@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone } from './api.js'
-import { parseCsv } from '../server/lib.js'
+import { parseCsv, parseLeadText } from '../server/lib.js'
 import * as XLSX from 'xlsx'
 
 export const When = ({ d, className }) => {
@@ -8,8 +8,8 @@ export const When = ({ d, className }) => {
   return <td className={['when', className].filter(Boolean).join(' ')}><span>{day}</span><small>{time}</small></td>
 }
 
-export const Select = ({ name, options, value, onChange, blank = '', required, defaultValue }) => (
-  <select name={name} value={value} onChange={onChange} required={required} defaultValue={defaultValue}>
+export const Select = ({ name, options, value, onChange, blank = '', required, defaultValue, disabled, 'aria-label': ariaLabel }) => (
+  <select name={name} value={value} onChange={onChange} required={required} defaultValue={defaultValue} disabled={disabled} aria-label={ariaLabel}>
     {blank !== null && <option value="">{blank || 'Select…'}</option>}
     {options.map(o => (Array.isArray(o) ? <option key={o[0]} value={o[0]}>{o[1]}</option> : <option key={o}>{o}</option>))}
   </select>
@@ -235,6 +235,21 @@ function NewLead({ onDone }) {
   const m = useMeta()
   const { run, error, busy } = useAction()
   const [dup, setDup] = useState()
+  const [paste, setPaste] = useState('')
+  const [filled, setFilled] = useState()
+  const form = useRef()
+  // Smart paste: fill the empty fields from a forwarded WhatsApp message or portal enquiry; the agent checks them before saving
+  const fill = () => {
+    const f = parseLeadText(paste, { projects: m.settings.projects, propertyTypes: m.settings.property_types })
+    if (!f.source && m.settings.sources.includes('WhatsApp') && /\d{1,2}:\d{2}|whatsapp/i.test(paste)) f.source = 'WhatsApp'
+    const done = Object.entries(f).filter(([k, v]) => {
+      const el = form.current.elements[k]
+      if (!el || v == null || v === '') return false
+      el.value = v
+      return el.value === String(v)
+    }).map(([k]) => k)
+    setFilled(done)
+  }
   const submit = e => {
     const body = packCustom(formData(e))
     run(async () => {
@@ -244,7 +259,12 @@ function NewLead({ onDone }) {
     })
   }
   return (
-    <form className="card grid" onSubmit={submit}>
+    <form className="card grid" onSubmit={submit} ref={form}>
+      <div className="wide smart-paste">
+        <label>Smart paste<textarea rows="3" value={paste} onChange={e => setPaste(e.target.value)} placeholder="Paste a WhatsApp message or portal enquiry: name, number, budget, area and property type are filled in for you" /></label>
+        <button type="button" className="ghost" disabled={!paste.trim()} onClick={fill}>Fill form</button>
+        {filled && <span className="muted">{filled.length ? `Filled ${filled.length} field${filled.length === 1 ? '' : 's'}. Check them before saving.` : 'Nothing recognised. Fill the form by hand.'}</span>}
+      </div>
       <label>Name *<input name="name" required /></label>
       <label>Phone *<input name="phone" required placeholder="03xx xxxxxxx" /></label>
       <label>Email<input name="email" type="email" /></label>

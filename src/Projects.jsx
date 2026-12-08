@@ -133,14 +133,21 @@ export function Project({ id }) {
             {view === 'grid' && <Select value={f.by} onChange={set('by')} options={[['block', 'Group by ' + LEVELS[p.kind][1].toLowerCase()], ['size', 'Group by size']]} blank={null} />}
             <button className="ghost" onClick={() => setLabels(true)} disabled={!shown.length}>Print barcodes</button>
             {p.has_map && view === 'map' && m.can('manage_inventory') && <ShareMap p={p} reload={reload} />}
-            {p.has_map && <div className="seg small">{[['grid', 'Grid'], ['map', 'Map']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>}
+            {(p.has_map || p.kind === 'building') && <div className="seg small">{[['grid', 'Grid'], ...(p.kind === 'building' ? [['floors', 'Floors'], ['3d', '3D']] : []), ...(p.has_map ? [['map', 'Map']] : [])]
+              .map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>}
           </div>
           {view === 'map' && p.has_map ? (
             <PlotMap p={p} map={map} error={mapError} units={units} shown={shown} unitId={unitId} plotRef={plotRef} counts={counts} statuses={m.settings.unit_statuses}
               status={f.status} onStatus={s => setF({ ...f, status: f.status === s ? '' : s })} panel={panel} onClose={() => { setUnitId(null); setPlotRef(null) }}
               onPick={(ref, u) => { setPlotRef(u ? null : ref); setUnitId(u?.id ?? null) }}
               onDrawn={m.can('manage_inventory') ? ref => { reloadMap(); setUnitId(null); setPlotRef(ref) } : null} />
-          ) : <>
+          ) : (view === 'floors' || view === '3d') && p.kind === 'building' ? <>
+            <Legend counts={counts} statuses={m.settings.unit_statuses} />
+            <div className="inv">
+              <div><Towers units={shown} unitId={unitId} onPick={setUnitId} mode={view} /></div>
+              <div className="inv-panel">{panel || <div className="card muted">Select a unit to see its price, history and actions.</div>}</div>
+            </div>
+          </> : <>
             <Legend counts={counts} statuses={m.settings.unit_statuses} />
             <div className="inv">
               <div>
@@ -170,6 +177,87 @@ export function Project({ id }) {
       {tab === 'allotments' && <Allotments project={p} onChange={reload} />}
       {tab === 'setup' && <Setup project={p} reload={() => { reload(); m.reloadMeta() }} />}
     </section>
+  )
+}
+
+// ---- tower view (building projects): floor-by-floor grid and a 3D block, both from the same live units ----
+// A status mark sits beside the colour so the view still reads without colour
+const MARK = { Available: '✓', 'On Hold': 'H', 'Token Received': 'T', Booked: 'B', Sold: 'S', Blocked: '×', Cancelled: 'C' }
+const floorNo = f => {
+  const v = String(f || '').trim()
+  if (/^(g|gf|ground)( floor)?$/i.test(v)) return 0
+  if (/^(lg|lower ground)$/i.test(v)) return -0.5
+  if (/^(b|basement)\s*\d*$/i.test(v)) return -(parseInt(v.replace(/\D/g, '')) || 1)
+  const n = parseFloat(v.replace(/[^\d.-]/g, ''))
+  return isNaN(n) ? 1e6 : n // named floors (Penthouse, Roof) go on top
+}
+const byUnitNo = (a, b) => a.unit_no.localeCompare(b.unit_no, undefined, { numeric: true })
+function towersOf(units) {
+  const t = {}
+  for (const u of units) ((t[[u.phase, u.block].filter(Boolean).join(' · ') || 'Tower'] ??= {})[u.street || '—'] ??= []).push(u)
+  return Object.entries(t).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([name, floors]) => [name, Object.entries(floors).sort(([a], [b]) => floorNo(b) - floorNo(a) || b.localeCompare(a)).map(([f, list]) => [f, list.sort(byUnitNo)])])
+}
+const unitTitle = u => `${u.unit_no} · ${u.unit_type} · ${u.size ?? '?'} ${u.uom} · ${u.status}${u.price ? ' · PKR ' + pkr(u.price.total) : ''}`
+
+function Towers({ units, unitId, onPick, mode }) {
+  const towers = towersOf(units)
+  if (!towers.length) return <div className="card muted">No units match.</div>
+  return towers.map(([name, floors]) => (
+    <div key={name} className="card">
+      <div className="row between"><h3>{name}</h3><small className="muted">{floors.length} floor{floors.length === 1 ? '' : 's'} · {floors.reduce((n, [, l]) => n + l.filter(u => u.status === 'Available').length, 0)} available</small></div>
+      {mode === '3d' ? <Tower3d floors={floors} unitId={unitId} onPick={onPick} /> : (
+        <div className="floors">
+          {floors.map(([f, list]) => (
+            <div key={f} className="floor-row">
+              <span className="floor-label">Floor {f}</span>
+              <div className="floor-units">
+                {list.map(u => (
+                  <button key={u.id} className={'unit ' + cls(u.status) + (unitId === u.id ? ' sel' : '')} onClick={() => onPick(u.id)} title={unitTitle(u)} aria-label={`Unit ${u.unit_no}, floor ${f}, ${u.status}`}>
+                    <b>{u.unit_no}</b><small>{MARK[u.status] || '•'} {u.price ? pkr(u.price.total) : (u.size ?? '—') + ' ' + u.uom}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  ))
+}
+
+// 3D block (oblique view): the front is a flat grid, one box per unit, so each floor reads as a straight row; depth recedes up-right.
+// Painted bottom floor first, left to right, so nearer faces cover farther ones. Click a box to open the unit.
+function Tower3d({ floors, unitId, onPick }) {
+  const S = 40, D = 1, H = 0.7, GAP = 0.06, DX = 0.5, DY = 0.35
+  const up = [...floors].reverse() // bottom floor first
+  const pt = (x, y, z) => [x * S + y * DX * S, -z * S - y * DY * S] // y = depth, 0 is the front face
+  const poly = pts => pts.map(p => pt(...p).map(n => n.toFixed(1)).join(',')).join(' ')
+  const cols = Math.max(...up.map(([, l]) => l.length)), top = up.length * H
+  const minX = -48, maxX = pt(cols, D, 0)[0] + 8, minY = pt(0, D, top)[1] - 8, maxY = 8
+  return (
+    <div className="tower3d">
+      <svg viewBox={`${minX} ${minY} ${maxX - minX} ${maxY - minY}`} role="img" aria-label="3D view of the tower, one box per unit coloured by status">
+        {up.map(([f, list], fi) => {
+          const z0 = fi * H, z1 = z0 + H - GAP
+          return (
+            <g key={f}>
+              <text x={-8} y={pt(0, 0, z0 + H / 2)[1]} textAnchor="end" dominantBaseline="middle" className="t3d-floor">{f}</text>
+              {list.map((u, i) => (
+                <g key={u.id} className={'t3d-unit ' + cls(u.status) + (unitId === u.id ? ' sel' : '')} onClick={() => onPick(u.id)} role="button" tabIndex="0"
+                  onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && onPick(u.id)} aria-label={`Unit ${u.unit_no}, floor ${f}, ${u.status}`}>
+                  <title>{unitTitle(u)}</title>
+                  <polygon className="top" points={poly([[i, 0, z1], [i + 1, 0, z1], [i + 1, D, z1], [i, D, z1]])} />
+                  <polygon className="side" points={poly([[i + 1, 0, z0], [i + 1, D, z0], [i + 1, D, z1], [i + 1, 0, z1]])} />
+                  <polygon className="front" points={poly([[i, 0, z0], [i + 1, 0, z0], [i + 1, 0, z1], [i, 0, z1]])} />
+                  <text {...(([x, y]) => ({ x, y }))(pt(i + 0.5, 0, z0 + (H - GAP) / 2))} textAnchor="middle" dominantBaseline="middle" className="t3d-mark">{MARK[u.status] || ''}</text>
+                </g>
+              ))}
+            </g>
+          )
+        })}
+      </svg>
+    </div>
   )
 }
 
@@ -584,6 +672,7 @@ function UnitPanel({ id, onChange, onDeleted }) {
           </form>
         )}
         <a className="button ghost" href={'https://wa.me/?text=' + encodeURIComponent(share)} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+        {m.can('social') && u.status === 'Available' && <a className="button ghost" href={'#/social?unit=' + u.id}>Create social post</a>}
       </div>}
       {error && <p className="error">{error}</p>}
       {m.can('manage_inventory') && <EditUnit u={u} p={p} onSaved={done} />}
