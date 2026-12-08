@@ -32,6 +32,14 @@ test('company B cannot read or change company A (leads, sales, money, dealers, l
   await call('PATCH', `/users/${beta.id}`, boss, { role: 'admin' })
   const B = await login('beta@example.com', 'Passw0rd12345')
 
+  // users created by a company belong only to that company's account tree
+  const alphaUser = await json(await call('POST', '/users', A, { name: 'Alpha Agent', email: 'alpha.agent@example.com', role: 'agent', password: 'Passw0rd12345' }))
+  const aUsers = await json(await call('GET', '/users', A))
+  const bUsers = await json(await call('GET', '/users', B))
+  assert.ok(aUsers.some(u => u.id === alphaUser.id), "A sees its created user")
+  assert.ok(!bUsers.some(u => u.id === alphaUser.id), "B cannot see A's created user")
+  assert.equal((await call('GET', `/users/${alphaUser.id}/sessions`, B)).status, 404, "B cannot manage A's user")
+
   // company A has its seeded leads; B starts empty and sees none of them
   const aLeads = await json(await call('GET', '/leads', A)); assert.ok(aLeads.total >= 5)
   assert.equal((await json(await call('GET', '/leads', B))).total, 0, "B sees none of A's leads")
@@ -39,6 +47,7 @@ test('company B cannot read or change company A (leads, sales, money, dealers, l
   assert.equal((await call('POST', `/leads/${aLeads.rows[0].id}/activities`, B, { type: 'note', notes: 'x', next_action_at: '2099-01-01T10:00' })).status, 404)
   assert.equal((await json(await call('GET', '/dashboard', B))).kpi.leads, 0)
   assert.deepEqual((await json(await call('GET', '/meta', B))).branches, [], "A's branches are not B's")
+  assert.deepEqual((await json(await call('GET', '/meta', B))).settings.projects, [], "A's projects are not B's metadata")
   assert.ok((await json(await call('GET', '/meta', A))).branches.length >= 1)
 
   // a lead B captures is assigned inside B only (never to A's agents) and A cannot see it

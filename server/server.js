@@ -1296,7 +1296,8 @@ app.get('/api/meta', (req, res) => {
       trial_days_left: u.trial_ends_at && !u.paid_at ? trialDaysLeft(u) : null },
     perms: Object.keys({ ...DEFAULTS.permissions, ...S('permissions') }).filter(p => can(u, p)),
     wa: waState(u),
-    settings: { ...Object.fromEntries(keys.map(k => [k, S(k)])), projects: all('SELECT name FROM projects ORDER BY name').map(p => p.name) },
+    settings: { ...Object.fromEntries(keys.map(k => [k, S(k)])), projects: all(`SELECT p.name FROM projects p JOIN users cr ON cr.id=p.created_by
+      WHERE cr.id=? OR cr.owner_id=? ORDER BY p.name`, coOf(u), coOf(u)).map(p => p.name) },
     users: all("SELECT id, name, role, team_id, branch_id, active, available FROM users WHERE role!='platform' AND (id=? OR owner_id=?) ORDER BY name", u.owner_id ?? u.id, u.owner_id ?? u.id),
     branches: all('SELECT * FROM branches WHERE company_id=?', coOf(u)), teams: all('SELECT * FROM teams WHERE company_id=?', coOf(u)),
     dealers: all('SELECT id, name, company, active FROM dealers WHERE company_id=? ORDER BY name', coOf(u)),
