@@ -504,8 +504,13 @@ export default function App() {
     if (pwaSplashPhase !== 'show') return undefined
     localStorage.pwaSplashSeen = PWA_SPLASH_VERSION
     const exitTimer = setTimeout(() => setPwaSplashPhase('exit'), 5200)
-    const doneTimer = setTimeout(() => setPwaSplashPhase('done'), 5850)
-    return () => { clearTimeout(exitTimer); clearTimeout(doneTimer) }
+    return () => clearTimeout(exitTimer)
+  }, [pwaSplashPhase])
+
+  useEffect(() => {
+    if (pwaSplashPhase !== 'exit') return undefined
+    const doneTimer = setTimeout(() => setPwaSplashPhase('done'), 650)
+    return () => clearTimeout(doneTimer)
   }, [pwaSplashPhase])
 
   useEffect(() => {
