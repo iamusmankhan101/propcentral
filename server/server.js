@@ -1253,8 +1253,26 @@ app.post('/api/me/password', (req, res) => {
 })
 
 // ---- two-factor login (Email code or TOTP app) ----
+// Two steps, so nobody locks themselves out with an inbox the app cannot reach: first call emails a code, second call (with it) turns 2FA on.
 app.post('/api/me/2fa/email/enable', async (req, res) => {
-  run("UPDATE users SET totp_on=1, two_factor_method='email', totp_secret=NULL WHERE id=?", req.user.id)
+  const u = req.user, code = String(req.body.code || '').trim()
+  if (!code) {
+    rateHit(rateKey('2fa-email-send', u.id), 5, 15 * 60e3, 'Too many codes sent. Try again later')
+    const fresh = String(crypto.randomInt(100000, 999999))
+    run('DELETE FROM login_email_codes WHERE user_id=?', u.id)
+    run('INSERT INTO login_email_codes(user_id,code,expires_at,created_at) VALUES(?,?,?,?)', u.id, fresh, Date.now() + 10 * 60e3, now())
+    const sent = await sendEmail(u.email, `Confirm two-factor login: ${fresh}`, `<p>Hi ${u.name},</p><p>Enter this code in Estate Centric to turn on email two-factor login:</p><p style="font-size:28px;font-weight:900;letter-spacing:6px">${fresh}</p><p style="color:#888;font-size:12px">Valid for 10 minutes.</p>`)
+    if (!sent.ok) {
+      run('DELETE FROM login_email_codes WHERE user_id=?', u.id)
+      throw err(503, `We could not send email to ${u.email}, so email 2FA cannot be turned on. Use the authenticator app instead.`)
+    }
+    return res.json({ need_code: true, email: u.email })
+  }
+  rateHit(rateKey('2fa-enable', u.id), 5, 15 * 60e3, 'Too many code attempts')
+  const row = one('SELECT code, expires_at FROM login_email_codes WHERE user_id=?', u.id)
+  if (!row || row.expires_at < Date.now() || row.code !== code) throw err(400, 'That code is not right or has expired. Send a new one.')
+  run('DELETE FROM login_email_codes WHERE user_id=?', u.id)
+  run("UPDATE users SET totp_on=1, two_factor_method='email', totp_secret=NULL WHERE id=?", u.id)
   log(req, '2fa_email_on', 'user', req.user.id)
   res.json({ ok: true, method: 'email' })
 })

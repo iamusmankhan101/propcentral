@@ -448,7 +448,10 @@ function Security() {
   const [pwOk, setPwOk] = useState(false)
   const startTotp = () => run(async () => setSetup(await api('/me/2fa/setup', { body: {} })))
   const enableTotp = e => { const { code } = formData(e); run(async () => { await api('/me/2fa/enable', { body: { code } }); setSetup(null); m.reloadMeta() }) }
-  const enableEmail2fa = () => run(async () => { await api('/me/2fa/email/enable', { body: {} }); m.reloadMeta() })
+  const [emailStep, setEmailStep] = useState(false), [qr, setQr] = useState('')
+  useEffect(() => { if (setup) import('qrcode').then(Q => Q.toDataURL(setup.uri, { width: 200, margin: 1 })).then(setQr) }, [setup])
+  const enableEmail2fa = () => run(async () => { await api('/me/2fa/email/enable', { body: {} }); setEmailStep(true) })
+  const confirmEmail2fa = e => { const { code } = formData(e); run(async () => { await api('/me/2fa/email/enable', { body: { code } }); setEmailStep(false); m.reloadMeta() }) }
   const disable = e => { const { password } = formData(e); run(async () => { await api('/me/2fa/disable', { body: { password } }); m.reloadMeta() }) }
   const changePw = e => {
     const form = e.target, b = formData(e)
@@ -468,9 +471,16 @@ function Security() {
             </p>
             <span className="row"><input name="password" type="password" placeholder="Your password" required /><button className="ghost danger" disabled={busy}>Turn off</button></span>
           </form>
+        ) : emailStep ? (
+          <form onSubmit={confirmEmail2fa}>
+            <p>We sent a 6-digit code to <b>{m.me.email}</b>. Enter it to turn on email two-factor login.</p>
+            <div className="row"><input name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" required autoFocus /><button disabled={busy}>Turn on</button> <button type="button" className="ghost" onClick={enableEmail2fa} disabled={busy}>Resend</button> <button type="button" className="ghost" onClick={() => setEmailStep(false)}>Cancel</button></div>
+          </form>
         ) : setup ? (
           <form onSubmit={enableTotp}>
+            {qr && <img src={qr} alt="Scan with your authenticator app" width="200" height="200" style={{ display: 'block', margin: '8px 0' }} />}
             <ol>
+              <li>Scan the QR code with your authenticator app, or enter the key below by hand.</li>
               <li>Open Google Authenticator, Authy or 1Password and choose <b>Add account › Enter a setup key</b>.</li>
               <li>Account: <b>{m.me.email}</b>. Key (time based): <code className="secret">{setup.secret.match(/.{1,4}/g).join(' ')}</code></li>
               <li>On a phone, you can tap <a href={setup.uri}>this link</a> instead.</li>
@@ -496,9 +506,9 @@ function Security() {
       <form className="card grid" onSubmit={changePw} onChange={() => setPwOk(false)}>
         <h3 className="wide">Change password</h3>
         <label>Current password<input name="current" type="password" autoComplete="current-password" required /></label>
-        <label>New password<input name="password" type="password" autoComplete="new-password" minLength="8" required /></label>
-        <label>Repeat new password<input name="confirm" type="password" autoComplete="new-password" minLength="8" required /></label>
-        <p className="muted wide"><small>At least 8 characters. Your other devices are logged out when you change it.</small></p>
+        <label>New password<input name="password" type="password" autoComplete="new-password" minLength="10" maxLength="200" required /></label>
+        <label>Repeat new password<input name="confirm" type="password" autoComplete="new-password" minLength="10" maxLength="200" required /></label>
+        <p className="muted wide"><small>At least 10 characters, with a letter and a number. Your other devices are logged out when you change it.</small></p>
         <div className="wide row"><button disabled={busy}>Change password</button>{pwOk && <span className="ok">Password changed</span>}</div>
       </form>
       <Devices />
