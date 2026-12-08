@@ -3918,7 +3918,10 @@ app.put('/api/targets', guard('payments'), (req, res) => {
 // ---- static client + errors ----
 const dist = path.join(root, 'dist')
 // always revalidate the service worker so PWA updates roll out on the next load
-app.get('/sw.js', (_req, res) => res.sendFile(path.join(dist, 'sw.js'), { headers: { 'Cache-Control': 'no-cache' } }))
+app.get('/sw.js', (_req, res) => {
+  const sw = fs.existsSync(path.join(dist, 'sw.js')) ? path.join(dist, 'sw.js') : path.join(root, 'public', 'sw.js')
+  res.sendFile(sw, { headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' } })
+})
 // ---- HR & Payroll module: must be registered before the static/404 handlers below ----
 registerHr({ app, one, all, run, tx, err, log, can, modulesOf, today, now, brandOfId })
 registerAccounting({ app, one, all, run, tx, err, log, can, modulesOf, today, now })
