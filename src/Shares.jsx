@@ -1,5 +1,5 @@
 // Trackable property links (send to a lead, public page, "viewing now") and the incoming-call card.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, useApi, useAction, fmt, pkr, phone } from './api.js'
 
 const ago = d => {
@@ -12,40 +12,17 @@ const Live = () => <span className="live-badge">● Viewing now</span>
 const usePoll = (load, ms) => useEffect(() => { const t = setInterval(load, ms); return () => clearInterval(t) }, [load, ms])
 
 // ---- lead page: send a property, see who opened what ----
+export const openSendProperty = () => dispatchEvent(new Event('send-property'))
+
 export function SendProperty({ lead }) {
   const [list, reload] = useApi(`/leads/${lead.id}/shares`)
   usePoll(reload, 15e3)
-  const [q, setQ] = useState('')
-  const [items] = useApi('/shareables?q=' + encodeURIComponent(q))
-  const [sent, setSent] = useState(null)
-  const { run, error, busy } = useAction()
-  const send = e => {
-    e.preventDefault()
-    const [kind, id] = new FormData(e.target).get('item').split(':')
-    run(async () => { setSent(await api(`/leads/${lead.id}/shares`, { body: { kind, item_id: +id } })); reload() })
-  }
-  const masked = lead.phone?.includes('*')
+  const [open, setOpen] = useState(false)
+  useEffect(() => { const f = () => setOpen(true); addEventListener('send-property', f); return () => removeEventListener('send-property', f) }, [])
   return (
-    <div className="card">
-      <h3>Send a property</h3>
-      <form onSubmit={send} className="grid">
-        <input className="wide" placeholder="Search listings and project units…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search properties" />
-        <select name="item" className="wide" required aria-label="Property">
-          {(items || []).map(i => <option key={i.kind + i.id} value={`${i.kind}:${i.id}`}>{i.title}{i.price ? ` · PKR ${pkr(i.price)}` : ''}</option>)}
-        </select>
-        <div className="wide row"><button disabled={busy || !items?.length}>Create link</button>{items && !items.length && <small className="muted">Nothing available matches.</small>}</div>
-      </form>
-      {error && <p className="error">{error}</p>}
-      {sent && (
-        <div className="share-sent">
-          <code>{sent.link}</code>
-          <div className="row">
-            <button type="button" className="ghost mini-btn" onClick={() => navigator.clipboard?.writeText(sent.message)}>Copy message</button>
-            {!masked && <a className="button mini-btn" href={`https://wa.me/${lead.phone}?text=${encodeURIComponent(sent.message)}`} target="_blank" rel="noreferrer">Send on WhatsApp</a>}
-          </div>
-        </div>
-      )}
-      {list?.length > 0 && (
+    <div className="card" id="send-property">
+      <div className="row between"><h3 style={{ margin: 0 }}>Properties sent</h3><button type="button" onClick={() => setOpen(true)}>Send property</button></div>
+      {list?.length > 0 ? (
         <ul className="shares">
           {list.map(s => (
             <li key={s.id}>
@@ -54,8 +31,84 @@ export function SendProperty({ lead }) {
             </li>
           ))}
         </ul>
-      )}
+      ) : <p className="muted" style={{ margin: '10px 0 0' }}><small>Send a listing or project unit with its photos, brochure and floor plans. You'll see when {lead.name} opens it.</small></p>}
+      {open && <SendDialog lead={lead} onClose={() => setOpen(false)} onSent={reload} />}
     </div>
+  )
+}
+
+const factsOf = p => [p.size && `${p.size} ${p.uom || ''}`.trim(), p.bedrooms && `${p.bedrooms} bed`, p.property_type, p.purpose && `For ${p.purpose.toLowerCase()}`].filter(Boolean)
+const MATERIAL_ICON = { brochure: '📘', floor_plan: '📐', video: '🎬', other: '📄' }
+
+function SendDialog({ lead, onClose, onSent }) {
+  const dlg = useRef()
+  useEffect(() => { dlg.current?.showModal() }, [])
+  const [q, setQ] = useState('')
+  const [items] = useApi('/shareables?q=' + encodeURIComponent(q))
+  const [pick, setPick] = useState(null) // [kind, id]
+  const [detail] = useApi(pick ? `/shareables/${pick[0]}/${pick[1]}` : null)
+  const [sent, setSent] = useState(null)
+  const { run, error, busy } = useAction()
+  const masked = lead.phone?.includes('*')
+  const create = () => run(async () => { setSent(await api(`/leads/${lead.id}/shares`, { body: { kind: pick[0], item_id: pick[1] } })); onSent() })
+  const back = () => { setPick(null); setSent(null) }
+  const d = pick && detail?.id === pick[1] && detail?.kind === pick[0] ? detail : null
+  return (
+    <dialog ref={dlg} className="modal send-dialog" onClose={onClose}>
+      <div className="row between">
+        <h3>{pick ? <button type="button" className="ghost mini-btn" onClick={back}>← All properties</button> : `Send a property to ${lead.name}`}</h3>
+        <button type="button" className="ghost mini-btn" onClick={() => dlg.current.close()} aria-label="Close">✕</button>
+      </div>
+
+      {!pick && (
+        <>
+          <input className="send-search" placeholder="Search by project, unit, area or type…" value={q} onChange={e => setQ(e.target.value)} autoFocus aria-label="Search properties" />
+          {!items && <p className="muted">Loading…</p>}
+          {items && !items.length && <p className="muted">{q ? 'Nothing available matches.' : <>No available units or listings yet. Add them under <a href="#/projects">Projects</a> or <a href="#/listings">Listings</a>.</>}</p>}
+          <div className="prop-grid">
+            {(items || []).map(i => (
+              <button type="button" key={i.kind + i.id} className="prop-card" onClick={() => setPick([i.kind, i.id])}>
+                <span className="prop-cover">{i.cover ? <img src={i.cover} alt="" loading="lazy" /> : <span>{i.kind === 'unit' ? 'Project unit' : 'Listing'}</span>}</span>
+                <b>{i.title}</b>
+                {i.price ? <span className="prop-price">PKR {pkr(i.price)}</span> : null}
+                <small className="muted">{[i.location, ...factsOf(i).slice(0, 2)].filter(Boolean).join(' · ')}</small>
+                <small className="muted">{[i.photos && `${i.photos} photo${i.photos === 1 ? '' : 's'}`, i.materials && `${i.materials} file${i.materials === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || 'No photos yet'}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {pick && !d && <p className="muted">Loading…</p>}
+      {d && (
+        <div className="send-detail">
+          {d.photos.length > 0 && <div className="share-photos">{d.photos.map((p, i) => <img key={i} src={p} alt={`Photo ${i + 1}`} loading="lazy" />)}</div>}
+          <h2>{d.title}</h2>
+          {d.price ? <p className="share-price">PKR {pkr(d.price)}</p> : null}
+          <p className="muted" style={{ margin: 0 }}>{d.location}{d.status !== 'Available' && <b className="warn"> · {d.status}</b>}</p>
+          <ul className="share-facts">{factsOf(d).map(f => <li key={f}>{f}</li>)}</ul>
+          {d.features.length > 0 && <ul className="share-features">{d.features.map(f => <li key={f}>{f}</li>)}</ul>}
+          {d.description && <p>{d.description}</p>}
+          <h4>Materials</h4>
+          {d.materials.length ? (
+            <ul className="materials">{d.materials.map((m, i) => <li key={i}><a href={m.url} target="_blank" rel="noreferrer">{MATERIAL_ICON[m.kind] || '📄'} {m.name}</a></li>)}</ul>
+          ) : <p className="muted"><small>No brochure, floor plan or video attached. Add them on the {d.kind === 'unit' ? 'project' : 'listing'} page.</small></p>}
+          <p className="muted"><small>{lead.name} gets one link showing all of this, with Call and WhatsApp buttons. You'll be told when they open it.</small></p>
+          {error && <p className="error">{error}</p>}
+          {!sent ? (
+            <button type="button" onClick={create} disabled={busy}>{busy ? 'Preparing…' : 'Create link'}</button>
+          ) : (
+            <div className="share-sent">
+              <pre className="send-msg">{sent.message}</pre>
+              <div className="row">
+                {!masked && <a className="button" href={`https://wa.me/${lead.phone}?text=${encodeURIComponent(sent.message)}`} target="_blank" rel="noreferrer" onClick={() => setTimeout(() => dlg.current?.close(), 300)}>Send on WhatsApp</a>}
+                <button type="button" className="ghost" onClick={() => navigator.clipboard?.writeText(sent.message)}>Copy message</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </dialog>
   )
 }
 
@@ -103,6 +156,7 @@ export function SharePage({ token, view }) {
         {facts.length > 0 && <ul className="share-facts">{facts.map(f => <li key={f}>{f}</li>)}</ul>}
         {d.features.length > 0 && <><h3>Features</h3><ul className="share-features">{d.features.map(f => <li key={f}>{f}</li>)}</ul></>}
         {d.description && <p>{d.description}</p>}
+        {d.materials?.length > 0 && <><h3>Brochure & plans</h3><ul className="materials">{d.materials.map((m, i) => <li key={i}><a href={m.url} target="_blank" rel="noreferrer">{MATERIAL_ICON[m.kind] || '📄'} {m.name}</a></li>)}</ul></>}
         {d.agent.name && <div className="share-agent"><b>{d.agent.name}</b><small className="muted">Your property advisor · ref {d.ref}</small></div>}
       </div>
       {(d.agent.phone || wa) && <div className="share-bar">

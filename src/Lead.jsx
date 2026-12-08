@@ -1,6 +1,6 @@
 import { WaPanel } from './WhatsApp.jsx'
 import { PhoneCallsCard } from './PhoneCalls.jsx'
-import { SendProperty } from './Shares.jsx'
+import { SendProperty, openSendProperty } from './Shares.jsx'
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, toIso, pkr, phone, go } from './api.js'
 import { Select, Status, LeadFields, packCustom } from './Leads.jsx'
@@ -48,6 +48,7 @@ export default function Lead({ id }) {
           {!masked && <CopyButton text={lead.phone} label="Copy phone" />}
           {!masked && <a className="button" href={'tel:+' + lead.phone}>Call</a>}
           {!masked && <a className="button ghost" href={'https://wa.me/' + lead.phone} target="_blank" rel="noreferrer">WhatsApp</a>}
+          <button type="button" className="ghost" onClick={openSendProperty}>Send property</button>
         </div>
       </div>
 
@@ -69,8 +70,8 @@ export default function Lead({ id }) {
         </div>
         <div>
           {m.wa?.connected && <WaPanel leadId={lead.id} onActivity={reload} />}
-          <PhoneCallsCard leadId={lead.id} />
           <SendProperty lead={lead} />
+          <PhoneCallsCard leadId={lead.id} />
           <ChangeStatus lead={lead} reload={reload} />
           {!closed && <RecordOffer lead={lead} units={units} reload={reload} />}
           {m.can('reassign') && <Reassign lead={lead} reload={reload} />}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone, toIso } from './api.js'
 import { parseCsv, parseLeadText } from '../server/lib.js'
 import * as XLSX from 'xlsx'
 
@@ -90,6 +90,8 @@ export default function Leads({ query }) {
   )
 }
 
+const VISIT = 'Visit Scheduled'
+
 // Pipeline board: a column per status; dropping a card changes the status through the same rules as the lead page
 function Board({ data, reload }) {
   const m = useMeta()
@@ -109,9 +111,18 @@ function Board({ data, reload }) {
     e.preventDefault(); setOver(null); setError(''); setMsg('')
     const lead = data.rows.find(l => l.id === +e.dataTransfer.getData('text/plain'))
     if (!lead || lead.status === status) return
-    if (s.approval_statuses.includes(status)) { setAsk({ lead, status }); dlg.current.showModal() } else move(lead, status)
+    if (s.approval_statuses.includes(status) || status === VISIT) { setAsk({ lead, status }); dlg.current.showModal() } else move(lead, status)
   }
+  // Visit Scheduled needs the visit itself: saving it books it on the Visits page and moves the lead
+  const scheduleVisit = (lead, b) => run(async () => {
+    await api(`/leads/${lead.id}/visits`, { body: { site: b.site, scheduled_at: toIso(b.scheduled_at), transport: !!b.transport } })
+    // the server only moves leads forward; a lead dragged back from a later stage is moved here
+    if (s.statuses.indexOf(lead.status) >= s.statuses.indexOf(VISIT)) await api(`/leads/${lead.id}/status`, { body: { status: VISIT } })
+    setMsg(`Visit booked for ${lead.name}. It's on the Visits page.`)
+    setAsk(null); dlg.current?.close(); reload()
+  })
   const now = new Date().toISOString()
+  const minDate = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16)
   return (
     <>
       {error && <p className="error">{error}</p>}
@@ -146,7 +157,24 @@ function Board({ data, reload }) {
         })}
       </div>
       <dialog ref={dlg} className="modal" onClose={() => setAsk(null)}>
-        {ask && (
+        {ask?.status === VISIT && (
+          <form className="grid" onSubmit={e => scheduleVisit(ask.lead, formData(e))}>
+            <h3 className="wide">Schedule a site visit for {ask.lead.name}</h3>
+            {s.sites.length ? (
+              <>
+                <label>Site *<Select name="site" options={s.sites.map(x => x.name)} required /></label>
+                <label>Date and time *<input name="scheduled_at" type="datetime-local" min={minDate} required autoFocus /></label>
+                <label className="check wide"><input name="transport" type="checkbox" /> Transport arranged</label>
+              </>
+            ) : <p className="warn wide">No visit sites set up yet. Add one under <a href="#/settings?tab=visits">Settings › Site visits</a> first.</p>}
+            {error && <p className="error wide">{error}</p>}
+            <div className="wide row">
+              <button disabled={busy || !s.sites.length}>Schedule visit</button>
+              <button type="button" className="ghost" onClick={() => dlg.current.close()}>Cancel</button>
+            </div>
+          </form>
+        )}
+        {ask && ask.status !== VISIT && (
           <form className="grid" onSubmit={e => { const b = formData(e); move(ask.lead, ask.status, b) }}>
             <h3 className="wide">Mark {ask.lead.name} as {ask.status}</h3>
             <label>Reason *<Select name="reason" options={s.lost_reasons} required /></label>

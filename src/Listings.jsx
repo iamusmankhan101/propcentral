@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, shrinkImage } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, shrinkImage, readFile } from './api.js'
 import { Select } from './Leads.jsx'
 
 const UOMS = ['marla', 'kanal', 'sqft', 'sqyd']
@@ -89,7 +89,8 @@ function ListingPanel({ id, onChange }) {
   const { run, error, busy } = useAction()
   const [editing, setEditing] = useState(false)
   if (!d) return <div className="card muted">Loading…</div>
-  const { listing: l, media, can_edit } = d
+  const { listing: l, can_edit } = d
+  const media = d.media.filter(x => x.kind === 'photo'), materials = d.media.filter(x => x.kind !== 'photo')
   const done = () => { reload(); onChange() }
   const save = e => { const b = formData(e); run(async () => { await api('/listings/' + l.id, { method: 'PATCH', body: b }); setEditing(false); done() }) }
   const setStatus = status => run(async () => { await api('/listings/' + l.id, { method: 'PATCH', body: { status } }); done() })
@@ -119,6 +120,7 @@ function ListingPanel({ id, onChange }) {
         ))}
         {can_edit && <label className="add-photo">{busy ? 'Uploading…' : '+ Photos'}<input type="file" accept="image/*" multiple onChange={addPhotos} disabled={busy} hidden /></label>}
       </div>
+      <Materials listing={l} rows={materials} canEdit={can_edit} reload={done} />
       <p>Owner: {l.owner_lead_id ? <a href={'#/leads/' + l.owner_lead_id}>{l.owner_name}</a> : '—'} {l.owner_phone && <span className="muted">· {phone(l.owner_phone)}</span>}</p>
       <p className="muted"><small>Agent {l.agent_name || '—'} · updated {fmt(l.updated_at)}</small></p>
       {l.notes && <p><small>{l.notes}</small></p>}
@@ -129,6 +131,55 @@ function ListingPanel({ id, onChange }) {
       </div>
       {error && <p className="error">{error}</p>}
       {editing && <form className="grid" onSubmit={save}><ListingFields l={l} /><div className="wide"><button disabled={busy}>Save</button></div></form>}
+    </div>
+  )
+}
+
+const MATERIAL_KINDS = [['brochure', 'Brochure'], ['floor_plan', 'Floor plan'], ['other', 'Other document']]
+const kindLabel = Object.fromEntries([...MATERIAL_KINDS, ['video', 'Video']])
+// Brochure, floor plans, documents and video links: sent to leads with the listing (Send property) and openable without login
+function Materials({ listing: l, rows, canEdit, reload }) {
+  const { run, error, busy } = useAction()
+  const [kind, setKind] = useState('brochure')
+  const upload = e => {
+    const f = e.target.files[0]
+    e.target.value = ''
+    if (f) run(async () => {
+      if (f.size > 15e6) throw new Error('File is too large (max 15 MB)')
+      const data = f.type.startsWith('image/') ? await shrinkImage(f, 2400) : await readFile(f)
+      await api('/media', { body: { entity: 'listing', entity_id: l.id, kind, name: f.name.replace(/\.[^.]+$/, ''), data } })
+      reload()
+    })
+  }
+  const addVideo = e => { const form = e.target, b = formData(e); run(async () => { await api('/media', { body: { entity: 'listing', entity_id: l.id, kind: 'video', ...b } }); form.reset(); reload() }) }
+  const remove = x => confirm(`Delete ${x.name || kindLabel[x.kind]}?`) && run(async () => { await api('/media/' + x.id, { method: 'DELETE' }); reload() })
+  return (
+    <div className="listing-materials">
+      <h4>Brochure, plans & videos</h4>
+      {rows.length ? (
+        <ul className="materials">
+          {rows.map(x => (
+            <li key={x.id}>
+              <a href={x.url || file(x.token)} target="_blank" rel="noreferrer"><small className="muted">{kindLabel[x.kind]}</small> {x.name || kindLabel[x.kind]}</a>
+              {canEdit && <button className="ghost danger mini-btn" onClick={() => remove(x)} aria-label={`Delete ${x.name || kindLabel[x.kind]}`}>×</button>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted"><small>None yet. They're included when you send this listing to a lead.</small></p>}
+      {canEdit && (
+        <div className="material-add">
+          <div className="row">
+            <Select value={kind} onChange={e => setKind(e.target.value)} options={MATERIAL_KINDS} blank={null} aria-label="Document type" />
+            <label className="button ghost">{busy ? 'Uploading…' : 'Upload PDF or image'}<input type="file" accept="application/pdf,image/*" onChange={upload} disabled={busy} hidden /></label>
+          </div>
+          <form className="row" onSubmit={addVideo}>
+            <input name="url" type="url" placeholder="Video link, e.g. https://youtube.com/…" required />
+            <input name="name" placeholder="Name (optional)" />
+            <button className="ghost" disabled={busy}>Add video</button>
+          </form>
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
     </div>
   )
 }

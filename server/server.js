@@ -986,7 +986,8 @@ function shareItem(kind, id) {
     return { company_id: l.company_id, kind, title: l.title || [l.bedrooms && l.bedrooms + ' bed', l.property_type, l.area && 'in ' + l.area].filter(Boolean).join(' '),
       purpose: l.purpose, property_type: l.property_type, price: l.price, status: l.status, size: l.size, uom: l.uom, bedrooms: l.bedrooms,
       location: [l.area, l.city].filter(Boolean).join(', '), features: listOf(l.features), description: null,
-      photos: all(`SELECT token FROM media WHERE entity='listing' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 12`, id).map(m => '/api/files/' + m.token) }
+      photos: all(`SELECT token FROM media WHERE entity='listing' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 12`, id).map(m => '/api/files/' + m.token),
+      materials: materialsOf('listing', id) }
   }
   if (kind === 'unit') {
     const un0 = one('SELECT project_id FROM units WHERE id=?', id)
@@ -995,10 +996,16 @@ function shareItem(kind, id) {
     return { company_id: companyOfProject(p.id), kind, title: `${p.name} ${unitLabel(un)}, ${un.size ?? ''} ${un.uom} ${un.unit_type}`.replace(/\s+/g, ' '),
       purpose: 'Sale', property_type: un.unit_type, price: un.price?.total ?? null, status: un.status, size: un.size, uom: un.uom, bedrooms: null,
       location: [p.name, p.city].filter(Boolean).join(', '), features: [un.facing && un.facing + ' facing', ...listOf(un.features)].filter(Boolean), description: p.notes || null,
-      photos: all('SELECT data FROM unit_photos WHERE unit_id=? ORDER BY id LIMIT 12', id).map(x => x.data) }
+      photos: [...all('SELECT data FROM unit_photos WHERE unit_id=? ORDER BY id LIMIT 12', id).map(x => x.data),
+        ...all(`SELECT token FROM media WHERE entity='project' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 12`, p.id).map(m => '/api/files/' + m.token)],
+      materials: materialsOf('project', p.id) }
   }
   return null
 }
+// brochures, floor plans, videos and other files attached to the listing or the unit's project (served by unguessable token)
+const MATERIAL_LABEL = { brochure: 'Brochure', floor_plan: 'Floor plan', video: 'Video', other: 'Document' }
+const materialsOf = (entity, id) => all(`SELECT kind, name, token, url, mime FROM media WHERE entity=? AND entity_id=? AND kind!='photo' ORDER BY kind, id`, entity, id)
+  .map(m => ({ kind: m.kind, name: m.name || MATERIAL_LABEL[m.kind] || 'File', url: m.kind === 'video' ? m.url : '/api/files/' + m.token, pdf: m.mime === 'application/pdf' }))
 const listOf = v => {
   if (!v) return []
   try { const a = JSON.parse(v); if (Array.isArray(a)) return a.map(String) } catch { /* comma text */ }
@@ -1011,7 +1018,11 @@ function shareables(company, q) {
   const units = all(`SELECT un.id FROM units un JOIN projects p ON p.id=un.project_id JOIN users cr ON cr.id=p.created_by
     WHERE un.status='Available' AND (cr.id=? OR cr.owner_id=?) AND (? = '' OR p.name LIKE ? OR un.unit_no LIKE ? OR un.block LIKE ? OR un.unit_type LIKE ?) ORDER BY p.name, un.id LIMIT 15`, company, company, q, like, like, like, like)
   return [...listings.map(r => ['listing', r.id]), ...units.map(r => ['unit', r.id])]
-    .map(([kind, id]) => { const it = shareItem(kind, id); return it && { kind, id, title: it.title, price: it.price } }).filter(Boolean)
+    .map(([kind, id]) => {
+      const it = shareItem(kind, id)
+      return it && { kind, id, title: it.title, price: it.price, purpose: it.purpose, property_type: it.property_type, size: it.size, uom: it.uom, bedrooms: it.bedrooms,
+        location: it.location, cover: it.photos.find(x => x.startsWith('/api/files/')) || null, photos: it.photos.length, materials: it.materials.length }
+    }).filter(Boolean)
 }
 // the company of whoever is signed in on this browser (the agent opening their own link), or null
 const sessionCompany = req => {
@@ -2900,7 +2911,7 @@ app.get('/api/listings', (req, res) => {
 })
 app.get('/api/listings/:id', (req, res) => {
   const l = listingFor(req.params.id)
-  res.json({ listing: maskListing(req.user, l), can_edit: canEditListing(req.user, l), media: all(`SELECT id, token, kind, name FROM media WHERE entity='listing' AND entity_id=? ORDER BY id`, l.id) })
+  res.json({ listing: maskListing(req.user, l), can_edit: canEditListing(req.user, l), media: all(`SELECT id, token, kind, name, url, size FROM media WHERE entity='listing' AND entity_id=? ORDER BY id`, l.id) })
 })
 app.post('/api/listings', (req, res) => {
   const f = listingFields(req.body)

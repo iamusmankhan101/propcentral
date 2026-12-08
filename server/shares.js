@@ -17,6 +17,14 @@ const ALERT_MS = 30 * 6e4, LINK_DAYS = 90
 // Chat apps fetch a link the moment it is sent to draw its preview: that is not the lead opening it
 export const isBot = ua => !ua || /bot|crawl|spider|facebookexternalhit|facebookcatalog|whatsapp|telegram|slack|twitter|linkedin|discord|preview|google|bing|curl|wget|python|okhttp/i.test(ua)
 
+// The WhatsApp text: the key facts up front, everything else (photos, brochure, floor plans) behind the link
+export function shareMessage(name, it, link) {
+  const price = it.price ? `PKR ${Number(it.price).toLocaleString('en-PK')}${it.purpose === 'Rent' ? ' / month' : ''}` : null
+  const facts = [it.size && `${it.size} ${it.uom || ''}`.trim(), it.bedrooms && `${it.bedrooms} bed`, it.property_type, it.location].filter(Boolean).join(' · ')
+  const extra = [it.photos?.length && `${it.photos.length} photo${it.photos.length === 1 ? '' : 's'}`, ...(it.materials || []).map(m => m.name)].filter(Boolean)
+  return [`Hi ${name}, here are the details of *${it.title}*`, price && `Price: ${price}`, facts, it.features?.length ? it.features.slice(0, 4).join(', ') : null,
+    `${extra.length ? extra.join(', ') + ': ' : 'Full details: '}${link}`].filter(Boolean).join('\n')
+}
 const digits = p => String(p || '').replace(/\D/g, '')
 
 export function registerSharesPublic({ app, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf, waNumberOf }) {
@@ -85,6 +93,13 @@ export default function registerShares({ app, crypto, one, all, run, now, err, c
   }
 
   app.get('/api/shareables', (req, res) => res.json(shareables(coOf(req.user), String(req.query.q || '').trim())))
+  // everything the agent sees before sending: the property as the lead's page will show it
+  app.get('/api/shareables/:kind/:id', (req, res) => {
+    const it = ['listing', 'unit'].includes(req.params.kind) && itemOf(req.params.kind, +req.params.id)
+    if (!it || it.company_id !== coOf(req.user)) throw err(404, 'Property not found')
+    const { company_id, ...item } = it
+    res.json({ ...item, id: +req.params.id })
+  })
 
   app.post('/api/leads/:id/shares', (req, res) => {
     const lead = scopedLead(req.user, req.params.id)
@@ -97,8 +112,7 @@ export default function registerShares({ app, crypto, one, all, run, now, err, c
       coOf(req.user), token, lead.id, kind, itemId, req.user.id, now(), Date.now() + LINK_DAYS * 864e5).lastInsertRowid
     addActivity(lead.id, req.user.id, 'system', `Sent the link to ${it.title}`)
     const link = `${base(req)}/api/public/s/${token}`
-    const price = it.price ? ` – PKR ${Number(it.price).toLocaleString('en-PK')}` : ''
-    res.json({ id, token, link, title: it.title, phone: lead.phone, message: `Hi ${lead.name}, here are the details of ${it.title}${price}:\n${link}` })
+    res.json({ id, token, link, title: it.title, phone: lead.phone, message: shareMessage(lead.name, it, link) })
   })
 
   app.get('/api/leads/:id/shares', (req, res) => {

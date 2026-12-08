@@ -40,6 +40,10 @@ test('property links: open tracking, live view, alerts, call lookup and ringing'
   const sent = await json(await call('POST', `/leads/${leadId}/shares`, agent1, { kind: 'unit', item_id: unit.id }))
   assert.match(sent.link, /\/api\/public\/s\/[\w-]{22}$/)
   assert.match(sent.message, /Sara Link/)
+  assert.match(sent.message, /Price: PKR/)
+  const detail = await json(await call('GET', `/shareables/unit/${unit.id}`, agent1))
+  assert.equal(detail.title, unit.title); assert.ok(Array.isArray(detail.materials) && Array.isArray(detail.photos)); assert.equal(detail.company_id, undefined)
+  assert.equal((await call('GET', '/shareables/unit/999999', agent1)).status, 404)
   const path_ = '/public/s/' + sent.token
 
   // WhatsApp's preview fetch and the agent's own click are not opens
