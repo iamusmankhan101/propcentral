@@ -136,7 +136,7 @@ a.card:hover { transform: translateY(-2px); }
 .users-stats strong { grid-row: span 2; align-self: center; font-size: 28px; letter-spacing: -.04em; }
 .users-stats span { color: var(--muted); font-size: 11px; }
 .users-table-card { padding: 10px 12px 4px; border-radius: 18px; box-shadow: 0 8px 24px rgba(27,24,20,.035); }
-.users-table-card table { width: 100%; table-layout: fixed; }
+.users-table-card table { width: max-content; min-width: 1600px; table-layout: auto; }
 .users-table-card th { padding-top: 14px; padding-bottom: 14px; }
 .users-table-card td { padding-top: 16px; padding-bottom: 16px; }
 .users-table-card tbody tr:hover td { background: #fffaf7; }
@@ -146,11 +146,6 @@ a.card:hover { transform: translateY(-2px); }
 .users-table-card td:last-child .row { align-items: stretch; }
 .users-table-card td:last-child button { font-size: 11px; padding: 7px 10px; }
 .users-table-card select, .users-table-card input.narrow { background: #f8f6f4; border-color: #eeeae6; }
-@media (min-width: 701px) {
-  .users-table-card th:last-child, .users-table-card td:last-child { width: 280px; }
-  .users-table-card th:nth-child(1), .users-table-card td:nth-child(1) { width: 130px; }
-  .users-table-card th:nth-child(2), .users-table-card td:nth-child(2) { width: 190px; }
-}
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .filters input:not([type=date]) { min-width: 260px; }
 .count { display: inline-block; font-size: 11px; font-weight: 700; background: #eff0f2; color: #55585e; border-radius: 6px; padding: 1px 7px; vertical-align: middle; margin-left: 6px; letter-spacing: 0; }
@@ -603,7 +598,7 @@ details[open] summary { margin-bottom: 10px; }
   .users-stats { gap: 8px; }
   .users-stats > div { padding: 12px; }
   .users-stats strong { font-size: 22px; }
-  .users-table-card table { min-width: 1180px; table-layout: auto; }
+  .users-table-card table { min-width: 1600px; }
   dialog.modal { width: calc(100vw - 20px); max-height: calc(100vh - 40px); padding: 18px 14px; margin: auto; }
   .scroll { -webkit-overflow-scrolling: touch; }
   .presets { flex-wrap: wrap; }
