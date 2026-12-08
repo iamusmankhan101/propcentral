@@ -45,7 +45,7 @@ nav { width: 236px; flex-shrink: 0; background: var(--rail); border-right: 1px s
 .pwa-splash-ring { position: absolute; width: 112px; height: 112px; border: 2px solid rgba(242, 92, 0, .42); border-radius: 30px; animation: logo-ring 2.4s ease-out infinite; }
 .pwa-splash b { margin-top: 20px; font-size: 20px; letter-spacing: -.02em; }
 .pwa-splash small { color: #7a7d84; font-size: 12px; }
-.pwa-content-reveal { animation: app-rise .7s cubic-bezier(.2,.8,.2,1) both; }
+.pwa-content-reveal { animation: app-rise .7s cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes pwa-splash-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pwa-logo-fade { 0%, 100% { opacity: .45; transform: scale(.96); } 50% { opacity: 1; transform: scale(1); } }
 @keyframes app-rise { from { opacity: 0; transform: translateY(42px); } to { opacity: 1; transform: translateY(0); } }
@@ -1430,3 +1430,10 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 .lead-assign-cell select { max-width: 180px; }
 .assignment-controls { margin-bottom: 1rem; }
 .assignment-options { margin: 1rem 0; max-width: 720px; }
+
+@media (max-width: 900px) {
+  .page-head.home { padding-top: calc(env(safe-area-inset-top) + 12px); }
+  .page-head.home .topbar { padding-top: 8px; row-gap: 12px; }
+  .topbar .greet small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .push-enable { grid-column: 1 / -1; grid-row: 3; width: 100%; height: 40px; padding: 0 14px; border-radius: 14px; font-size: 13px; }
+}
