@@ -527,12 +527,38 @@ function Security() {
 }
 
 // Facebook & Instagram Lead Ads: paste the app secret + a Graph API Explorer token, the server does the rest
+// Client companies connect their own Pages through the platform's Meta app (Facebook Login).
+function ClientFacebook() {
+  const [d, reload, loadErr] = useApi('/facebook/pages')
+  const { run, error, busy } = useAction()
+  const note = new URLSearchParams(location.hash.split('?')[1] || '').get('fb')
+  if (loadErr) return <p className="error">{loadErr}</p>
+  if (!d) return <p className="muted">Loading…</p>
+  const off = p => confirm(`Stop importing leads from ${p.page_name}?`) && run(async () => { await api(`/facebook/pages/${p.page_id}/disconnect`, { body: {} }); reload() })
+  return (
+    <div className="card">
+      <h3>Facebook &amp; Instagram lead ads {d.pages.length ? <span className="status u-available">On</span> : <span className="status">Off</span>}</h3>
+      <p className="muted">Connect your Facebook Page and every lead from its lead forms (Facebook and Instagram ads) comes straight into your CRM, is assigned to an agent, and the agent gets an alert.{d.last_lead?.n ? ` ${d.last_lead.n} leads so far, last on ${fmt(d.last_lead.at)}.` : ''}</p>
+      {note && <p className={/^Connected/.test(note) ? 'muted' : 'error'}>{note}</p>}
+      {d.pages.map(p => (
+        <p key={p.page_id} className="row"><b>{p.page_name}</b> <small className="muted">connected {fmt(p.connected_at)}</small>
+          <button className="ghost danger" onClick={() => off(p)} disabled={busy}>Disconnect</button></p>
+      ))}
+      {d.can_connect
+        ? <button type="button" onClick={() => { location.href = '/api/facebook/oauth/start' }}>{d.pages.length ? 'Connect another Page' : 'Connect with Facebook'}</button>
+        : <p className="muted">Facebook is not switched on for this CRM yet. Contact support.</p>}
+      <p className="muted"><small>When Facebook asks, choose your business Page and allow all permissions. You need to be an admin of the Page.</small></p>
+      {error && <p className="error">{error}</p>}
+    </div>
+  )
+}
+
 function Facebook() {
   const [s, reload, loadErr] = useApi('/facebook')
   const { run, error, busy } = useAction()
   const [pages, setPages] = useState(null)
   const [open, setOpen] = useState(false)
-  if (loadErr) return <div className="card"><p className="muted">{loadErr}. Contact support to connect your Facebook &amp; Instagram lead forms.</p></div>
+  if (loadErr) return <ClientFacebook />
   if (!s) return <p className="muted">Loading…</p>
   const connected = !!s.connected_at
   const showForm = open || !connected

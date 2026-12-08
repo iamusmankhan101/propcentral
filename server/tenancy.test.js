@@ -105,8 +105,9 @@ test('company B cannot read or change company A (leads, sales, money, dealers, l
   const bAudit = await json(await call('GET', '/audit', B))
   assert.ok(bAudit.every(x => x.user_name === null || ['Beta Homes'].includes(x.user_name)), "B's audit log holds only B's people")
   assert.ok((await json(await call('GET', '/audit', A))).some(x => x.user_name === 'Admin'))
-  assert.equal((await call('GET', '/integrations/inbound', B)).status, 403, "B cannot read A's website-form key")
+  assert.equal(await (await call('GET', '/integrations/inbound', B)).json(), null, "B cannot read A's website-form key")
   assert.equal((await call('GET', '/facebook', B)).status, 403)
+  assert.deepEqual((await (await call('GET', '/facebook/pages', B)).json()).pages, [], 'B sees only its own Facebook Pages')
   assert.equal((await call('GET', '/integrations/inbound', A)).status, 200)
   // the weekly report only counts the viewer's own company
   const report = await (await call('GET', '/reports/weekly', B)).text()
