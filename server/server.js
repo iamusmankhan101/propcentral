@@ -1440,15 +1440,33 @@ app.post('/api/leads', (req, res) => {
 
 app.post('/api/leads/import', guard('import'), (req, res) => {
   rateHit(rateKey('import', req.user.id), 30, 3600e3, 'Too many imports') // dry runs count too
-  const rows = req.body.rows || []
+  const rows = Array.isArray(req.body.rows) ? req.body.rows.filter(row => row && typeof row === 'object' && !Array.isArray(row)) : []
+  if (!rows.length) throw err(400, 'Add at least one lead row to import')
+  if (rows.length > 5000) throw err(400, 'Import up to 5,000 leads at a time')
   if (req.body.commit) planCap(req.user, 'leads', rows.length)
   const report = rows.map((row, i) => {
     try {
+      const normalized = { ...row }
+      for (const key of ['name', 'phone', 'email', 'source', 'campaign', 'city', 'project', 'lead_type', 'property_type', 'remarks']) {
+        if (normalized[key] != null) normalized[key] = String(normalized[key]).trim()
+      }
+      for (const key of ['budget_min', 'budget_max']) {
+        if (normalized[key] !== undefined && normalized[key] !== null && normalized[key] !== '') {
+          const value = Number(String(normalized[key]).replace(/[,\s₨$]/g, ''))
+          if (!Number.isFinite(value) || value < 0) throw err(400, `${key} must be a positive number`)
+          normalized[key] = Math.round(value)
+        }
+      }
+      if (normalized.created_at) {
+        const date = new Date(normalized.created_at)
+        if (Number.isNaN(date.getTime())) throw err(400, 'created_at must be a valid date')
+        normalized.created_at = date.toISOString()
+      }
       if (!req.body.commit) {
-        const { phone, email } = checkLeadInput(row)
+        const { phone, email } = checkLeadInput(normalized)
         return { row: i + 1, status: findContact(phone, email) ? 'duplicate' : 'ok' }
       }
-      const r = createLead(row, req.user.id)
+      const r = createLead(normalized, req.user.id)
       return { row: i + 1, status: r.duplicate ? 'duplicate' : 'ok', lead_id: r.lead_id }
     } catch (e) { return { row: i + 1, status: 'error', message: e.message } }
   })

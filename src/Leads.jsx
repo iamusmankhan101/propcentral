@@ -310,6 +310,27 @@ function NewLead({ onDone }) {
 }
 
 const IMPORT_FIELDS = ['name', 'phone', 'email', 'source', 'campaign', 'city', 'project', 'lead_type', 'property_type', 'budget_min', 'budget_max', 'remarks', 'created_at']
+const IMPORT_ALIASES = {
+  name: ['name', 'full name', 'lead name', 'customer name', 'client name'],
+  phone: ['phone', 'phone number', 'mobile', 'mobile number', 'contact', 'contact number', 'whatsapp'],
+  email: ['email', 'email address', 'e-mail'],
+  source: ['source', 'lead source', 'channel'],
+  campaign: ['campaign', 'campaign name'],
+  city: ['city', 'location'],
+  project: ['project', 'project name', 'society', 'society name'],
+  lead_type: ['lead type', 'type'],
+  property_type: ['property type', 'property'],
+  budget_min: ['budget min', 'minimum budget', 'min budget', 'budget minimum'],
+  budget_max: ['budget max', 'maximum budget', 'max budget', 'budget maximum', 'budget'],
+  remarks: ['remarks', 'notes', 'comments', 'message'],
+  created_at: ['created at', 'created date', 'date created', 'created_at'],
+}
+const importHeader = value => String(value ?? '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ')
+const importColumn = (header, field) => {
+  const normalized = importHeader(header)
+  const aliases = IMPORT_ALIASES[field] || [field]
+  return aliases.findIndex(alias => importHeader(alias) === normalized) >= 0
+}
 
 export function Import() {
   const { settings: s } = useMeta()
@@ -331,11 +352,12 @@ export function Import() {
         if (!first) throw new Error('The Excel file has no worksheets')
         rows = XLSX.utils.sheet_to_json(workbook.Sheets[first], { header: 1, defval: '' })
       } else rows = parseCsv(await file.text())
+      rows = rows.filter(row => row.some(value => String(value ?? '').trim()))
       if (rows.length && rows[0].length === 1 && /^Exported by /i.test(String(rows[0][0]).trim())) rows = rows.slice(1)
-      if (!rows.length) throw new Error('The file is empty')
+      if (!rows.length || !rows[0].some(value => String(value ?? '').trim())) throw new Error('The file is empty')
+      if (!rows[0].some(value => importHeader(value) === 'name') && !rows[0].some(value => importColumn(value, 'name'))) throw new Error('The first row must contain column headers, including Name')
       setCsv(rows); setReport()
-      const h = rows[0].map(x => String(x ?? '').trim().toLowerCase())
-      setMap(Object.fromEntries(IMPORT_FIELDS.map(f => [f, h.findIndex(x => x === f || x.replace(/[\s_]/g, '') === f.replace('_', ''))]).filter(([, i]) => i >= 0)))
+      setMap(Object.fromEntries(IMPORT_FIELDS.map(f => [f, rows[0].findIndex(h => importColumn(h, f))]).filter(([, i]) => i >= 0)))
     } catch (err) {
       setCsv(undefined); setReport(); setError(`Could not read ${file.name}: ${err.message}`)
     }
@@ -357,13 +379,13 @@ export function Import() {
       {csv && (
         <div className="card grid">
           {IMPORT_FIELDS.map(f => (
-            <label key={f}>{f}
+            <label key={f}>{f}{['name', 'phone'].includes(f) && <span className="muted"> *</span>}
               <Select value={map[f] ?? ''} onChange={e => setMap({ ...map, [f]: e.target.value === '' ? -1 : +e.target.value })} options={csv[0].map((h, i) => [i, h])} blank="— skip —" />
             </label>
           ))}
           <label>Source if blank<Select value={defaultSource} onChange={e => setDefaultSource(e.target.value)} options={s.sources} blank={null} /></label>
           <div className="wide row">
-            <span className="muted">{csv.length - 1} rows</span>
+            <span className="muted">{csv.length - 1} rows · Name and phone are required; duplicate contacts are safely reported.</span>
             <button className="ghost" disabled={busy} onClick={() => send(false)}>Check (dry run)</button>
             <button disabled={busy || !report || report.commit} onClick={() => send(true)}>Import</button>
           </div>
