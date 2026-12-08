@@ -1480,3 +1480,15 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 .ledger-edge td { background: #f6f4f3; font-weight: 800; }
 @media print { body:has(.ledger-book) .shell > nav, body:has(.ledger-book) .page-head, .ledger-book .no-print { display: none !important; } }
 .settings-subhead { margin: 22px 0 10px; font-size: 17px; }
+
+/* forms never wider than the screen: grid cells may shrink, fields fill their cell, long labels wrap */
+.settings-body, .grid > * { min-width: 0; }
+.grid input:not([type=checkbox]):not([type=radio]), .grid select, .grid textarea { width: 100%; max-width: 100%; box-sizing: border-box; }
+@media (max-width: 900px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  label { white-space: normal; overflow-wrap: anywhere; }
+  nav { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 900px) {
+  body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 1200; pointer-events: none; }
+}

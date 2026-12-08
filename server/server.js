@@ -1188,6 +1188,18 @@ app.use('/api', (req, res, next) => {
   req.sessionHash = hash
   next()
 })
+// Platform admin managing one company's settings (Platform › CRM settings): with the x-act-as header the request runs as that
+// company's main account, but only on these settings endpoints. Everything else ignores the header.
+const ACT_AS_PATHS = /^\/api\/(meta|settings(\/[a-z_]+)?|wa\/config(\/test)?|tel\/config(\/rotate)?|integrations\/maptiler)$/
+app.use('/api', (req, _res, next) => {
+  const id = req.headers['x-act-as']
+  if (!id || req.user?.role !== 'platform' || !ACT_AS_PATHS.test(req.baseUrl + req.path)) return next()
+  const target = one("SELECT * FROM users WHERE id=? AND owner_id IS NULL AND role!='platform'", +id)
+  if (!target) throw err(404, 'Company not found')
+  req.platformUser = req.user
+  req.user = target
+  next()
+})
 // Tenant isolation for anything addressed by id: a row of another company is a 404, whatever the role or verb.
 // Rows that do not exist fall through to the route's own 404. Leads are also filtered by scope(), this covers the rest.
 const companyOfRow = {

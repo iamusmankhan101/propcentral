@@ -621,7 +621,7 @@ function WebsiteForms() {
   )
 }
 
-function MapsSetup() {
+export function MapsSetup() {
   const m = useMeta()
   const { run, error, busy } = useAction()
   const [ok, setOk] = useState('')
@@ -792,7 +792,7 @@ function ListEditor({ k, v, onSaved }) {
   )
 }
 
-function SettingEditor({ k, v, onSaved }) {
+export function SettingEditor({ k, v, onSaved }) {
   const [text, setText] = useState(JSON.stringify(v, null, 2))
   const { run, error, busy } = useAction()
   const [ok, setOk] = useState(false)

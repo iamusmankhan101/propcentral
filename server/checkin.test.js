@@ -47,6 +47,17 @@ test('add employee on user creation, then QR check-in and check-out', async t =>
   assert.equal((await call('PATCH', `/users/${u.id}`, A, { perms: null })).status, 200)
   assert.equal((await call('GET', '/hr/qr', Q)).status, 403, 'reset returns to role defaults')
 
+  // platform › CRM settings: x-act-as runs settings calls as the company's main account, and nothing else
+  const as = (m, p, body, id = acct.id) => fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...auth(boss), 'x-act-as': String(id) }, body: body && JSON.stringify(body) })
+  assert.equal((await call('GET', '/settings', boss)).status, 403, 'platform alone has no company settings')
+  assert.equal((await as('GET', '/settings')).status, 200)
+  assert.equal((await as('PUT', '/settings/sla_minutes', { value: { default: 45 } })).status, 200)
+  assert.equal((await as('GET', '/tel/config')).status, 200)
+  assert.equal((await (await as('GET', '/meta')).json()).me.id, acct.id, 'meta is the company main account')
+  assert.equal((await as('GET', '/settings', null, u.id)).status, 404, 'only a company main account can be acted as')
+  assert.equal((await as('GET', '/hr/employees')).status, 403, 'the header is ignored outside settings endpoints')
+  assert.equal((await fetch(base + '/settings', { headers: { ...auth(A), 'x-act-as': String(acct.id) } })).status, 200, 'non-platform users: header ignored')
+
   // accounting: day book opening balance and net profit per account
   const bank = await (await call('POST', '/acc/accounts', A, { name: 'Bank', kind: 'bank', opening_balance: 1000 })).json()
   const day = (n) => new Date(Date.now() + 5 * 3600e3 - n * 864e5).toISOString().slice(0, 10)

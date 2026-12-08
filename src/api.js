@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 
+// Platform › CRM settings sets this to a company's main account id; the server honours it only for settings endpoints.
+let actAs = null
+export const setActAs = id => { actAs = id || null }
 export async function api(path, { method, body } = {}) {
   const r = await fetch('/api' + path, {
     method: method || (body ? 'POST' : 'GET'),
     // The session is an HttpOnly cookie the browser sends by itself; the header proves the request came from this app
-    headers: { 'content-type': 'application/json', 'x-requested-with': 'ec' },
+    headers: { 'content-type': 'application/json', 'x-requested-with': 'ec', ...(actAs ? { 'x-act-as': String(actAs) } : {}) },
     credentials: 'same-origin',
     body: body && JSON.stringify(body),
   })

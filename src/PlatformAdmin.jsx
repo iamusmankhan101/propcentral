@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
-import { api, useApi, fmt } from './api.js'
+import { api, useApi, fmt, setActAs, Meta } from './api.js'
+import { SettingEditor, MapsSetup } from './Admin.jsx'
+import { WaSettings } from './WhatsApp.jsx'
+import { PhoneCallsSettings } from './PhoneCalls.jsx'
 import { PLANS, MODULES, parseModules } from '../shared/plans.js'
 import logoImg from './assets/logo.png'
 import markImg from './assets/mark.png'
@@ -28,7 +31,8 @@ import {
   X,
   AlertTriangle,
   BadgeCheck,
-  Banknote
+  Banknote,
+  Settings as SettingsIcon
 } from 'lucide-react'
 
 const ADMIN_TABS = [
@@ -38,6 +42,7 @@ const ADMIN_TABS = [
   { key: 'paymentMethods', label: 'Payment methods', title: 'Payment methods', sub: 'Bank accounts shown to tenants on payment requests.', Icon: Landmark },
   { key: 'invoiceDetails', label: 'Invoice details', title: 'Invoice details', sub: 'Business billing identity shown on platform invoices.', Icon: FileText },
   { key: 'users', label: 'Users', title: 'All Users', sub: 'Every user across all tenant companies.', Icon: UsersIcon },
+  { key: 'crm', label: 'CRM settings', title: 'CRM settings', sub: 'Advanced settings, maps, WhatsApp and phone calls for a company.', Icon: SettingsIcon },
   { key: 'backups', label: 'Backups', title: 'Backups', sub: 'Download or review database backups.', Icon: Archive },
 ]
 
@@ -163,6 +168,7 @@ export default function PlatformAdmin() {
           {tab === 'invoiceDetails' && <InvoiceDetailsPanel />}
           {tab === 'users' && <AllUsersPanel />}
           {tab === 'backups' && <BackupsPanel />}
+          {tab === 'crm' && <CrmSettingsPanel />}
         </div>
       </div>
     </div>
@@ -910,5 +916,43 @@ function BackupsPanel() {
         <Archive size={15} /> Download Database Backup (.db)
       </button>
     </div>
+  )
+}
+
+// Platform › CRM settings: pick a company, then edit its settings as its main account (x-act-as, honoured only on settings endpoints).
+function CrmSettingsPanel() {
+  const [accounts] = useApi('/platform/accounts')
+  const [company, setCompany] = useState('')
+  useEffect(() => () => setActAs(null), []) // stop acting as the company when leaving this tab
+  const pick = id => { setActAs(id); setCompany(id) }
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      <label style={{ display: 'grid', gap: 6, maxWidth: 420, fontWeight: 700, fontSize: 13 }}>Company
+        <select value={company} onChange={e => pick(e.target.value)}>
+          <option value="">Choose a company…</option>
+          {(accounts || []).map(a => <option key={a.id} value={a.id}>{a.name} ({a.email})</option>)}
+        </select>
+      </label>
+      {company ? <CompanySettings key={company} /> : <p style={{ color: '#9898b0' }}>Choose a company to edit its settings.</p>}
+    </div>
+  )
+}
+
+function CompanySettings() {
+  const [meta, reloadMeta, metaErr] = useApi('/meta')
+  const [s, reload, err] = useApi('/settings')
+  if (metaErr || err) return <p className="error">{metaErr || err}</p>
+  if (!meta || !s) return <p style={{ color: '#9898b0' }}>Loading…</p>
+  const advanced = Object.keys(s).filter(k => typeof s[k] === 'object' && s[k] !== null && !(Array.isArray(s[k]) && s[k].every(x => typeof x === 'string')))
+  const h = t => <h3 style={{ margin: '14px 0 4px', fontSize: 17 }}>{t}</h3>
+  return (
+    <Meta.Provider value={{ ...meta, can: p => meta.perms.includes(p), reloadMeta }}>
+      {h('Advanced settings (JSON)')}
+      <p style={{ color: '#9898b0', fontSize: 12.5, margin: 0 }}>These are shared by every company on this CRM.</p>
+      {advanced.map(k => <SettingEditor key={k} k={k} v={s[k]} onSaved={reload} />)}
+      {h('Maps')}<MapsSetup />
+      {h('WhatsApp')}<WaSettings />
+      {h('Phone calls')}<PhoneCallsSettings />
+    </Meta.Provider>
   )
 }
