@@ -58,6 +58,12 @@ test('add employee on user creation, then QR check-in and check-out', async t =>
   assert.equal((await as('GET', '/hr/employees')).status, 403, 'the header is ignored outside settings endpoints')
   assert.equal((await fetch(base + '/settings', { headers: { ...auth(A), 'x-act-as': String(acct.id) } })).status, 200, 'non-platform users: header ignored')
 
+  // a ringing call from the exchange is accepted and shows on the admin's ringing list (push is sent alongside)
+  const { api_key } = await (await call('GET', '/tel/config', A)).json()
+  const ring = await fetch(base + '/inbound/calls', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': api_key }, body: JSON.stringify({ from: '03001234567', status: 'ringing' }) })
+  assert.equal(ring.status, 200)
+  assert.ok((await (await call('GET', '/calls/ringing', A)).json()).some(r => r.phone.endsWith('3001234567')))
+
   // accounting: day book opening balance and net profit per account
   const bank = await (await call('POST', '/acc/accounts', A, { name: 'Bank', kind: 'bank', opening_balance: 1000 })).json()
   const day = (n) => new Date(Date.now() + 5 * 3600e3 - n * 864e5).toISOString().slice(0, 10)

@@ -50,7 +50,7 @@ export function normalizeCall(b, normalizePhone) {
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 // Public: the exchange calls this with the company's key.
-export function registerTelephonyIngest({ app, crypto, one, run, now, safeEqual, createLead, addActivity, notify, normalizePhone, err }) {
+export function registerTelephonyIngest({ app, crypto, one, all, run, now, sendPush, safeEqual, createLead, addActivity, notify, normalizePhone, err }) {
   app.post('/api/inbound/calls', (req, res) => {
     const key = String(req.headers['x-api-key'] || req.query.key || '')
     const cfg = key.length >= 16 ? one('SELECT * FROM tel_config WHERE api_key=?', key) : null
@@ -65,6 +65,19 @@ export function registerTelephonyIngest({ app, crypto, one, run, now, safeEqual,
     if (c.ringing) {
       run('DELETE FROM call_rings WHERE created_at<?', Date.now() - 2 * 6e4)
       run('INSERT INTO call_rings(company_id,agent_id,phone,created_at) VALUES(?,?,?,?)', company, agent?.id ?? null, c.customer_phone, Date.now())
+      // Push to the phone too, so the caller's details show even when the CRM is closed (a PWA cannot draw over the call screen itself).
+      const tail = '%' + c.customer_phone.slice(-9)
+      const lead = one(`SELECT l.id, l.agent_id, l.status, c.name FROM leads l JOIN contacts c ON c.id=l.contact_id
+        WHERE l.deleted=0 AND l.company_id=? AND (c.phone=? OR c.phone LIKE ? OR c.alt_phones LIKE ?) ORDER BY (c.phone=?) DESC, l.id DESC LIMIT 1`,
+      company, c.customer_phone, tail, '%' + c.customer_phone.slice(-9) + '%', c.customer_phone)
+      const last = lead && one(`SELECT type, outcome, notes, created_at FROM activities WHERE lead_id=? AND type!='system' ORDER BY id DESC LIMIT 1`, lead.id)
+      const next = lead && one(`SELECT next_action, next_action_at FROM activities WHERE lead_id=? AND next_action_at>? ORDER BY next_action_at LIMIT 1`, lead.id, now())
+      const body = !lead ? `Unknown number ${c.customer_phone}`
+        : [`${lead.status}`, last && `Last: ${[last.type, last.outcome].filter(Boolean).join(' · ')}${last.notes ? ' — ' + String(last.notes).slice(0, 120) : ''}`,
+          next && `Next: ${next.next_action || 'follow up'} ${next.next_action_at.slice(0, 10)}`].filter(Boolean).join('\n')
+      const to = agent?.id ?? lead?.agent_id
+      const targets = to ? [to] : all(`SELECT id FROM users WHERE active=1 AND (id=? OR owner_id=?) AND role IN ('admin','owner')`, company, company).map(u => u.id)
+      for (const id of targets) void sendPush?.(id, body, lead?.id, { title: `📞 ${lead ? lead.name : 'Incoming call'} is calling`, call: true })
       return res.json({ ok: true, ringing: true, matched_agent: !!agent })
     }
     if (c.ext_id) { // exchanges retry: a call is stored once

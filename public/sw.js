@@ -1,4 +1,4 @@
-const CACHE_NAME = 'estate-centric-crm-v5'
+const CACHE_NAME = 'estate-centric-crm-v6'
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -50,7 +50,9 @@ self.addEventListener('push', (event) => {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     data: { leadId: data.leadId || null },
-    vibrate: [120, 60, 120],
+    vibrate: data.call ? [300, 150, 300, 150, 300] : [120, 60, 120],
+    // a ringing call stays on screen until dismissed and replaces an older ring card
+    ...(data.call ? { requireInteraction: true, tag: 'incoming-call', renotify: true } : {}),
   }))
 })
 

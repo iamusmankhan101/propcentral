@@ -510,11 +510,11 @@ function audit(userId, action, entity, entityId, data, ip) {
 
 // SMS is still a local gateway hook; Web Push is delivered to installed PWA subscriptions.
 const sendSms = (phone, text) => phone && console.log(`[SMS -> ${phone}] ${text}`)
-async function sendPush(userId, text, leadId) {
+async function sendPush(userId, text, leadId, extra = {}) {
   if (!pushPublicKey || !pushPrivateKey) return
   const rows = all('SELECT endpoint, subscription FROM push_subscriptions WHERE user_id=?', userId)
   await Promise.all(rows.map(async row => {
-    try { await webpush.sendNotification(JSON.parse(row.subscription), JSON.stringify({ title: 'Estate Centric', body: text, leadId })) }
+    try { await webpush.sendNotification(JSON.parse(row.subscription), JSON.stringify({ title: 'Estate Centric', body: text, leadId, ...extra })) }
     catch (e) {
       if ([404, 410].includes(e.statusCode)) run('DELETE FROM push_subscriptions WHERE endpoint=?', row.endpoint)
       else console.warn(`[Web Push] ${e.message}`)
@@ -1010,7 +1010,7 @@ app.post('/api/webhooks/facebook', async (req, res) => {
 // WhatsApp Business Cloud API webhook (messages, delivery status, calls). Public like the Facebook one: Meta signs each delivery.
 registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, safeEqual, addActivity, createLead, notify, normalizePhone: L.normalizePhone, err, attribute: (...a) => social.attribute(...a) })
 // The company's phone exchange reports each finished call here (key per company, no login).
-registerTelephonyIngest({ app, crypto, one, run, now, safeEqual, createLead, addActivity, notify, normalizePhone: L.normalizePhone, err })
+registerTelephonyIngest({ app, crypto, one, all, run, now, sendPush, safeEqual, createLead, addActivity, notify, normalizePhone: L.normalizePhone, err })
 const waNumberOf = companyId => one('SELECT display_number FROM wa_config WHERE company_id=?', companyId)?.display_number
 registerSocialPublic({ app, one, run, waNumberOf })
 
