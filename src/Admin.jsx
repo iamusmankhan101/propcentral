@@ -528,10 +528,11 @@ function Security() {
 
 // Facebook & Instagram Lead Ads: paste the app secret + a Graph API Explorer token, the server does the rest
 function Facebook() {
-  const [s, reload] = useApi('/facebook')
+  const [s, reload, loadErr] = useApi('/facebook')
   const { run, error, busy } = useAction()
   const [pages, setPages] = useState(null)
   const [open, setOpen] = useState(false)
+  if (loadErr) return <div className="card"><p className="muted">{loadErr}. Contact support to connect your Facebook &amp; Instagram lead forms.</p></div>
   if (!s) return <p className="muted">Loading…</p>
   const connected = !!s.connected_at
   const showForm = open || !connected
