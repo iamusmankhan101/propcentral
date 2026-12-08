@@ -772,8 +772,8 @@ tr.link:hover td { background: #fffaf9; }
   .nav-head { display: block; height: auto; margin-top: 16px; margin-bottom: 6px; }
   nav > a:not(.logo), nav .more-btn { width: auto; height: auto; justify-content: flex-start; padding: 8px 10px; }
   nav .more { width: auto; }
-  .nav-user { width: auto; justify-content: initial; padding-left: 4px; padding-right: 4px; }
-  .nav-user .nav-logout { display: flex; align-items: center; gap: 9px; width: 100%; font: inherit; text-align: left; cursor: pointer; }
+  .nav-user { width: auto; justify-content: initial; padding-left: 4px; padding-right: 4px; flex-wrap: wrap; }
+  .nav-user .nav-logout { display: flex; align-items: center; gap: 9px; flex: 0 0 100%; width: 100%; margin-top: 8px; padding: 9px 10px; font: inherit; text-align: left; cursor: pointer; }
 }
 
 @media (max-width: 900px) {

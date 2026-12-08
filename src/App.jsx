@@ -509,6 +509,21 @@ export default function App() {
   }, [pwaSplashPhase])
 
   useEffect(() => {
+    if (!isStandalonePwa()) return undefined
+    let hiddenAt = 0
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now()
+        return
+      }
+      if (hiddenAt && Date.now() - hiddenAt > 1000 && pwaSplashPhase === 'done') setPwaSplashPhase('show')
+      hiddenAt = 0
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [pwaSplashPhase])
+
+  useEffect(() => {
     const f = () => setRoute(location.hash.slice(1) || '/')
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
