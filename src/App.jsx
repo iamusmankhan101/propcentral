@@ -424,7 +424,7 @@ function MoreMenu({ items, path, home }) {
   }, [open])
   return (
     <div className="more" ref={box}>
-      <button className={'more-btn' + (items.some(isActive) ? ' active' : '')} aria-label="More pages" title="More pages" data-tooltip="More pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className={'more-btn' + (items.some(isActive) ? ' active' : '')} aria-label="More pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="more" size={20} /><span>More</span>
       </button>
       {open && (
@@ -442,9 +442,6 @@ function MoreMenu({ items, path, home }) {
 
 export default function App() {
   const [route, setRoute] = useState(location.hash.slice(1) || '/')
-  const [sidebarExpanded, setSidebarExpanded] = useState(() => {
-    try { return localStorage.getItem('sidebarExpanded') === 'true' } catch { return false }
-  })
   const searchInput = useRef()
   const [meta, reloadMeta, metaError] = useApi('/meta')
   const [signedOut, setSignedOut] = useState(false)
@@ -455,10 +452,6 @@ export default function App() {
     return () => removeEventListener('signed-out', f)
   }, [])
   const isPlatform = meta?.me?.role === 'platform'
-
-  useEffect(() => {
-    try { localStorage.setItem('sidebarExpanded', String(sidebarExpanded)) } catch { /* private mode */ }
-  }, [sidebarExpanded])
 
   useEffect(() => {
     const f = () => setRoute(location.hash.slice(1) || '/')
@@ -528,7 +521,7 @@ export default function App() {
   const activeHref = navItems.map(n => n[0]).filter(h => (h === homePathOf(isPlatform) ? path === h : path === h || path.startsWith(h + '/') || path.startsWith(h + '?'))).sort((a, b) => b.length - a.length)[0]
   // desktop lists every page; the phone bar keeps "all" pages and puts the rest behind More
   const navLink = ([href, label, icon, , group]) => (
-    <a key={href} href={'#' + href} aria-label={label} title={label} data-tooltip={label} className={[href === activeHref ? 'active' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
+    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
   )
   const page = isPlatform ? <Users />
     : leadId && propertyOn ? <Lead id={leadId} key={leadId} />
@@ -579,11 +572,10 @@ export default function App() {
 
   return (
     <Meta.Provider value={{ ...meta, can: p => meta.perms.includes(p), reloadMeta }}>
-      <div className={'shell' + (sidebarExpanded ? ' sidebar-expanded' : '')}>
+      <div className="shell">
         <LogoIntro />
         <nav>
           <a className="logo" href={'#' + homePath} aria-label="Estate Centric home"><img src={markImg} alt="" /><span className="brand"><b>Estate Centric</b><small>Real estate CRM</small></span></a>
-          <button className="sidebar-toggle" type="button" aria-label={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'} title={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'} data-tooltip={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'} onClick={() => setSidebarExpanded(v => !v)}><Icon name="sidebar" size={19} /><span>{sidebarExpanded ? 'Collapse' : 'Expand'}</span></button>
           {NAV_SECTIONS.map(([name]) => {
             const items = navItems.filter(n => n[0] !== '/settings' && sectionOf(n[0]) === name)
             return items.length > 0 && <Fragment key={name}><p className="nav-head">{name}</p>{items.map(navLink)}</Fragment>
@@ -592,9 +584,9 @@ export default function App() {
           <div className="spacer" />
           {navItems.filter(n => n[0] === '/settings').map(navLink)}
           <div className="nav-user">
-            <a className="avatar" href="#/settings?tab=profile" title="Profile & settings">{meta.me.name.split(' ').map(w => w[0]).join('').slice(0, 2)}</a>
+            <a className="avatar" href="#/settings?tab=profile" aria-label="Profile and settings">{meta.me.name.split(' ').map(w => w[0]).join('').slice(0, 2)}</a>
             <a className="who" href="#/settings?tab=profile"><b>{meta.me.name}</b><small>{meta.me.role.replace('_', ' ')}</small></a>
-            <button className="nav-logout" onClick={logout} aria-label="Log out" title="Log out"><Icon name="logout" size={18} /></button>
+            <button className="nav-logout" onClick={logout} aria-label="Log out"><Icon name="logout" size={18} /></button>
           </div>
         </nav>
         <main>

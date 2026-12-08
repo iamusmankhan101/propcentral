@@ -59,7 +59,7 @@ export default function Leads({ query }) {
       {board ? <Board data={data} reload={reload} /> : <>
       <div className="card scroll">
         <table>
-          <thead><tr><th>Name</th><th>Phone</th><th>Source</th><th>Project</th><th>Status</th><th>Score</th><th>Agent</th><th>Next follow-up</th><th>Created</th></tr></thead>
+          <thead><tr><th>Name</th><th>Phone</th><th>Source</th><th>Project</th><th>Status</th><th>Score</th><th>Owner / assign</th><th>Next follow-up</th><th>Created</th></tr></thead>
           <tbody>
             {data?.rows.map(l => (
               <tr key={l.id} onClick={() => go('/leads/' + l.id)} className="link">
@@ -69,7 +69,7 @@ export default function Leads({ query }) {
                 <td>{l.project || '—'}</td>
                 <td><Status s={l.status} />{l.pending_status && <small className="warn"> → {l.pending_status}?</small>}</td>
                 <td>{l.score}</td>
-                <td>{l.agent_name || <span className="warn">Unassigned</span>}</td>
+                <td onClick={e => e.stopPropagation()}>{m.can('reassign') ? <AssignLeadCell lead={l} reload={reload} /> : l.agent_name || <span className="warn">Unassigned</span>}</td>
                 <When d={l.next_action_at} className={l.next_action_at && l.next_action_at < new Date().toISOString() ? 'warn' : ''} />
                 <When d={l.created_at} />
               </tr>
@@ -88,6 +88,26 @@ export default function Leads({ query }) {
       </>}
     </section>
   )
+}
+
+function AssignLeadCell({ lead, reload }) {
+  const m = useMeta()
+  const { run, error, busy } = useAction()
+  const users = m.users.filter(u => u.active && ['agent', 'team_lead'].includes(u.role)
+    && (m.me.role !== 'team_lead' || u.team_id === m.me.team_id)
+    && (m.me.role !== 'branch_manager' || u.branch_id === m.me.branch_id))
+  const assign = e => {
+    const agentId = e.target.value
+    if (!agentId) return
+    run(async () => {
+      await api(`/leads/${lead.id}/assign`, { body: { agent_id: agentId, reason: 'Assigned by admin from the leads list' } })
+      reload()
+    })
+  }
+  return <span className="lead-assign-cell">
+    <Select value={String(lead.agent_id || '')} onChange={assign} options={users.map(u => [u.id, u.name])} blank="Assign lead…" disabled={busy} aria-label={`Assign ${lead.name}`} />
+    {error && <small className="error">{error}</small>}
+  </span>
 }
 
 const VISIT = 'Visit Scheduled'

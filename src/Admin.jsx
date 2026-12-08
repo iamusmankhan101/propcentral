@@ -311,6 +311,7 @@ export function Settings({ query = '' }) {
         {tab === 'brand' && <BrandSettings />}
         {tab === 'whatsapp' && <WaSettings />}
         {tab === 'phonecalls' && <PhoneCallsSettings />}
+        {tab === 'assignment' && s && <AssignmentControls settings={s} onSaved={saved} />}
         {KEYS[tab] && s && <>
           <p className="muted">Changes apply immediately and are recorded in the audit log.</p>
           {KEYS[tab].map(k => <SettingField key={k} k={k} v={s[k]} onSaved={saved} />)}
@@ -318,6 +319,34 @@ export function Settings({ query = '' }) {
       </div>
     </section>
   )
+}
+
+function AssignmentControls({ settings, onSaved }) {
+  const m = useMeta()
+  const currentRules = Array.isArray(settings.assignment_rules) ? settings.assignment_rules : []
+  const [enabled, setEnabled] = useState(currentRules.length > 0)
+  const [method, setMethod] = useState(currentRules[0]?.method || 'round_robin')
+  const [agentId, setAgentId] = useState(String(currentRules[0]?.agent_id || ''))
+  const { run, error, busy } = useAction()
+  const agents = m.users.filter(u => u.active && ['agent', 'team_lead'].includes(u.role))
+  const save = () => run(async () => {
+    const existing = currentRules[0] || { name: 'Default round robin', priority: 100, when: {} }
+    const rule = { ...existing, method, ...(method === 'agent' ? { agent_id: +agentId } : { agent_id: null }) }
+    await api('/settings/assignment_rules', { method: 'PUT', body: { value: enabled ? [rule] : [] } })
+    onSaved()
+  })
+  return <div className="card assignment-controls">
+    <div className="row between">
+      <div><h3>Automatic lead assignment</h3><p className="muted">New leads are assigned to an available agent when they are created. Admins can still reassign any lead manually.</p></div>
+      <label className="check"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Enabled</label>
+    </div>
+    {enabled && <div className="grid assignment-options">
+      <label>Assignment strategy<select value={method} onChange={e => setMethod(e.target.value)}><option value="round_robin">Round robin</option><option value="load">Lowest open-lead load</option><option value="performance">Best recent performance</option><option value="agent">Always assign to one user</option></select></label>
+      {method === 'agent' && <label>Assigned user<select value={agentId} onChange={e => setAgentId(e.target.value)} required><option value="">Select an agent…</option>{agents.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
+    </div>}
+    {error && <p className="error">{error}</p>}
+    <button onClick={save} disabled={busy || (enabled && method === 'agent' && !agentId)}>{busy ? 'Saving…' : 'Save assignment settings'}</button>
+  </div>
 }
 const SettingField = ({ k, v, onSaved }) => typeof v === 'number' ? <NumberEditor k={k} v={v} onSaved={onSaved} />
   : Array.isArray(v) && v.every(x => typeof x === 'string') ? <ListEditor k={k} v={v} onSaved={onSaved} /> : <SettingEditor k={k} v={v} onSaved={onSaved} />

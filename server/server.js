@@ -581,6 +581,7 @@ const createLead = tx((input, actorId = null, agentId = null) => {
   const { phone, email } = checkLeadInput(input)
   if (input.ext_id && one('SELECT 1 FROM leads WHERE ext_id=?', input.ext_id)) return { duplicate: true }
   const company = input.company_id ?? companyOfUserId(actorId) ?? companyOfUserId(agentId) ?? defaultCompanyId()
+  if (agentId && companyOfUserId(agentId) !== company) throw err(400, 'The selected agent is not part of this account')
   let contact = findContact(phone, email)
   if (contact) {
     const open = one(`SELECT * FROM leads l WHERE contact_id=? AND COALESCE(lead_type,'buyer')=? AND l.company_id IS ? AND ${OPEN} ORDER BY id DESC`,
@@ -1540,7 +1541,7 @@ app.post('/api/leads/:id/assign', guard('reassign'), (req, res) => {
   const lead = scopedLead(req.user, req.params.id)
   const reason = req.body.reason?.trim()
   if (!reason) throw err(400, 'Reason is required')
-  const target = one(`SELECT * FROM users WHERE id=? AND active=1 AND role IN ('agent','team_lead')`, req.body.agent_id)
+  const target = one(`SELECT * FROM users WHERE id=? AND active=1 AND role IN ('agent','team_lead') AND (id=? OR owner_id=?)`, req.body.agent_id, coOf(req.user), coOf(req.user))
   if (!target) throw err(400, 'Pick an active agent')
   if (req.user.role === 'team_lead' && target.team_id !== req.user.team_id) throw err(403, 'You can only assign within your team')
   if (req.user.role === 'branch_manager' && target.branch_id !== req.user.branch_id) throw err(403, 'You can only assign within your branch')
