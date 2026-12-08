@@ -117,6 +117,7 @@ export function Users() {
               <td className="row">
                 <button className="ghost" onClick={() => invite(u)}>Invite link</button>
                 {u.plan && !u.paid_at && <button className="ghost" onClick={() => run(async () => { await api(`/users/${u.id}/mark-paid`, { body: {} }); done(`${u.name} marked paid — the trial lock is off`) })}>Mark paid</button>}
+                {u.active && u.id !== m.me.id ? <button className="ghost" onClick={() => confirm(`Sign ${u.name} out on every device? They will have to sign in again.`) && run(async () => { const r = await api(`/users/${u.id}/sessions/revoke`, { body: {} }); done(`${u.name} signed out on ${r.signed_out} device${r.signed_out === 1 ? '' : 's'}`) })}>Sign out everywhere</button> : null}
                 {u.totp_on ? <button className="ghost" onClick={() => confirm(`Turn off two-factor login for ${u.name}? (e.g. lost phone)`) && run(async () => { await api(`/users/${u.id}/reset-2fa`, { body: {} }); done('2FA reset') })}>Reset 2FA</button> : null}
                 {u.active
                   ? <button className="ghost danger" disabled={busy} onClick={() => confirm(`Deactivate ${u.name}? Their sessions end and open leads are reassigned.`) && deactivate(u)}>Offboard</button>
@@ -336,6 +337,41 @@ function Profile() {
   )
 }
 
+// "Chrome on Windows" from a user agent; good enough to recognise your own devices
+const deviceName = ua => {
+  if (!ua) return 'Unknown device'
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : null
+  const os = /iPhone|iPad/.test(ua) ? 'iPhone / iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : null
+  return browser && os ? `${browser} on ${os}` : browser || os || ua.slice(0, 40)
+}
+
+// Where this account is signed in; each device can be signed out, or all but this one
+function Devices() {
+  const [list, reload] = useApi('/me/sessions')
+  const { run, error, busy } = useAction()
+  if (!list) return null
+  const others = list.filter(d => !d.current).length
+  return (
+    <div className="card">
+      <div className="row between">
+        <h3>Signed-in devices <span className="count">{list.length}</span></h3>
+        {others > 0 && <button className="ghost danger" disabled={busy} onClick={() => confirm(`Sign out ${others} other device${others === 1 ? '' : 's'}?`) && run(async () => { await api('/me/sessions/revoke-others', { body: {} }); reload() })}>Sign out other devices</button>}
+      </div>
+      <ul className="plain devices">
+        {list.map(d => (
+          <li key={d.id} className="row between">
+            <span><b>{deviceName(d.user_agent)}</b>{d.current && <span className="tag"> This device</span>}<br />
+              <small className="muted">{d.ip || 'Unknown address'} · signed in {fmt(d.created_at)} · last active {fmt(d.last_seen_at || d.created_at)}</small></span>
+            {!d.current && <button className="ghost" disabled={busy} onClick={() => run(async () => { await api('/me/sessions/' + d.id, { method: 'DELETE' }); reload() })}>Sign out</button>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted"><small>Sessions last 7 days. Changing your password or turning on two-factor login also signs out your other devices.</small></p>
+      {error && <p className="error">{error}</p>}
+    </div>
+  )
+}
+
 function Security() {
   const m = useMeta()
   const { run, error, busy } = useAction()
@@ -396,6 +432,7 @@ function Security() {
         <p className="muted wide"><small>At least 8 characters. Your other devices are logged out when you change it.</small></p>
         <div className="wide row"><button disabled={busy}>Change password</button>{pwOk && <span className="ok">Password changed</span>}</div>
       </form>
+      <Devices />
       <div className="card">
         <h3>Privacy</h3>
         <ul className="plain muted">

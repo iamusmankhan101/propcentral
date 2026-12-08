@@ -282,7 +282,7 @@ export default function registerWhatsapp({ app, crypto, one, all, run, err, log,
   // The agent the lead belongs to (or anyone who may see an unassigned lead) gets an Answer button while the call is still ringing.
   app.get('/api/wa/incoming', (req, res) => {
     const [w, p] = scope(req.user)
-    res.json(all(`SELECT k.id, k.lead_id, c.name, k.created_at FROM wa_calls k JOIN leads l ON l.id=k.lead_id JOIN contacts c ON c.id=l.contact_id
+    res.json(all(`SELECT k.id, k.lead_id, c.name, c.phone, k.created_at FROM wa_calls k JOIN leads l ON l.id=k.lead_id JOIN contacts c ON c.id=l.contact_id
       WHERE k.company_id=? AND k.direction='in' AND k.status='incoming' AND k.created_at>? AND (l.agent_id=? OR l.agent_id IS NULL) AND ${w}`,
     co(req.user), new Date(Date.now() - RING_MS).toISOString(), req.user.id, ...p))
   })

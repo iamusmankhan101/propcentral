@@ -3,10 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 export async function api(path, { method, body } = {}) {
   const r = await fetch('/api' + path, {
     method: method || (body ? 'POST' : 'GET'),
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (localStorage.token || '') },
+    // The session is an HttpOnly cookie the browser sends by itself; the header proves the request came from this app
+    headers: { 'content-type': 'application/json', 'x-requested-with': 'ec' },
+    credentials: 'same-origin',
     body: body && JSON.stringify(body),
   })
-  if (r.status === 401 && path !== '/login') { delete localStorage.token; location.reload() }
+  if (r.status === 401 && path !== '/login') dispatchEvent(new Event('signed-out')) // App shows the sign-in screen
   const d = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
   if (!r.ok) {
     const e = new Error(typeof d === 'object' ? d.error || r.statusText : d || r.statusText)
@@ -59,7 +61,7 @@ export async function download(path, name) {
 }
 
 export async function downloadBlob(path, name) {
-  const r = await fetch('/api' + path, { headers: { authorization: 'Bearer ' + (localStorage.token || '') } })
+  const r = await fetch('/api' + path, { credentials: 'same-origin' })
   if (!r.ok) throw new Error((await r.text()) || r.statusText)
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: name })
   a.click()

@@ -41,9 +41,9 @@ const ADMIN_TABS = [
   { key: 'backups', label: 'Backups', title: 'Backups', sub: 'Download or review database backups.', Icon: Archive },
 ]
 
-// Files download through fetch, not window.open: the API reads the token from the Authorization header only
+// Files download through fetch so a refusal shows as a message instead of a blank tab
 async function saveFile(path, fallbackName) {
-  const r = await fetch('/api' + path, { headers: { authorization: 'Bearer ' + (localStorage.token || '') } })
+  const r = await fetch('/api' + path, { credentials: 'same-origin' })
   if (!r.ok) throw new Error(r.status === 403 ? 'Only the platform owner can do this.' : `The server refused (${r.status})`)
   const cd = r.headers.get('content-disposition') || ''
   const name = cd.match(/filename="?([^";]+)"?/)?.[1] || fallbackName
@@ -60,8 +60,8 @@ export default function PlatformAdmin() {
   const pendingCount = (requests || []).filter(r => r.status === 'pending').length
   const currentTab = ADMIN_TABS.find(t => t.key === tab) || ADMIN_TABS[0]
 
-  const handleSignOut = () => {
-    delete localStorage.token
+  const handleSignOut = async () => {
+    await api('/logout', { body: {} }).catch(() => {})
     window.location.hash = '#/'
     window.location.reload()
   }

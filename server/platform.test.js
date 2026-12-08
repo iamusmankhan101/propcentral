@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -31,8 +32,8 @@ async function boot(t) {
   }
   throw new Error('server did not start')
 }
-const call = (base, method, p, token, body) => fetch(base + p, { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) })
-const login = (base, email, password) => fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) }).then(r => r.json()).then(d => d.token)
+const call = (base, method, p, token, body) => fetch(base + p, { method, headers: { 'content-type': 'application/json', ...auth(token) }, body: body && JSON.stringify(body) })
+const login = (base, email, password) => fetch(base + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) }).then(sessionFrom)
 
 test('platform panel: guarded, hierarchy, payment request approval, backup', async t => {
   const base = await boot(t)

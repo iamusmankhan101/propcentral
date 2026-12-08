@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApi, useMeta, fmt, formData, go } from './api.js'
 import { Select, Status } from './Leads.jsx'
+import { ViewingNow } from './Shares.jsx'
 import Icon from './Icon.jsx'
 
 const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—')
@@ -298,6 +299,7 @@ export default function Dashboard() {
 
       {tab === 'main' && (
         <>
+          <ViewingNow />
           <TodayCalls showAgent={!isAgent} />
           <div className="board">
             <div>

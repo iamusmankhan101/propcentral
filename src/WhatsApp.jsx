@@ -1,3 +1,4 @@
+import { CallCard } from './Shares.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, readFile } from './api.js'
 
@@ -136,6 +137,7 @@ export function IncomingCalls() {
       {!live && ringing.map(r => (
         <div key={r.id} style={card}>
           <b>{r.name}</b> is calling you on WhatsApp
+          {r.phone && <CallCard phone={r.phone} />}
           <div className="row" style={{ marginTop: 8 }}>
             <button onClick={() => { setRinging([]); call.answer(r.id) }}>Answer</button>
             <button className="ghost" onClick={() => decline(r.id)}>Decline</button>
@@ -162,7 +164,7 @@ function PlayRecording({ id }) {
   const [url, setUrl] = useState(null), [err, setErr] = useState('')
   const load = async () => {
     try {
-      const r = await fetch(`/api/wa/calls/${id}/recording`, { headers: { authorization: 'Bearer ' + (localStorage.token || '') } })
+      const r = await fetch(`/api/wa/calls/${id}/recording`, { credentials: 'same-origin' })
       if (!r.ok) throw new Error('Recording not available')
       setUrl(URL.createObjectURL(await r.blob()))
     } catch (e) { setErr(e.message) }

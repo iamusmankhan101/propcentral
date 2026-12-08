@@ -17,7 +17,7 @@ export function passwordProblem(pw) {
 // M1.2: 03xx / +923xx / 923xx / 00923xx -> 923xxxxxxxxx. Non-PK numbers keep their digits.
 export function normalizePhone(raw) {
   let d = String(raw ?? '').replace(/\D/g, '')
-  if (d.startsWith('0092')) d = d.slice(2)
+  if (d.startsWith('00')) d = d.slice(2) // international prefix: 00971… is the same as +971…
   else if (d.startsWith('03') && d.length === 11) d = '92' + d.slice(1)
   else if (d.startsWith('3') && d.length === 10) d = '92' + d
   return d.length >= 10 ? d : null

@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -19,9 +20,9 @@ test('company B cannot read or change company A (leads, sales, money, dealers, l
   t.after(async () => { child.kill(); await sleep(300); for (const f of [dbPath, dbPath + '-wal', dbPath + '-shm']) fs.rmSync(f, { force: true }) })
   const base = `http://127.0.0.1:${port}/api`
   for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/health')).ok) break } catch {} await sleep(100) }
-  const call = (m, p, tok, body) => fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}) }, body: body && JSON.stringify(body) })
+  const call = (m, p, tok, body) => fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...(tok ? { ...auth(tok) } : {}) }, body: body && JSON.stringify(body) })
   const json = async r => r.json()
-  const login = async (email, password = 'password123') => (await json(await call('POST', '/login', null, { email, password }))).token
+  const login = async (email, password = 'password123') => sessionFrom(await call('POST', '/login', null, { email, password }))
   const A = await login('admin@propcentral.local'), boss = await login(BOSS.email, BOSS.password)
 
   // company B signs up, the platform owner activates it

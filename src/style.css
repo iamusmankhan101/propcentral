@@ -994,3 +994,41 @@ label.inline { display: flex; gap: 6px; align-items: center }
 @media (max-width: 760px) { .composer-grid { grid-template-columns: 1fr } .cal-day { min-height: 64px } .post-chip { font-size: 10px } }
 .facts b { font-size: inherit; font-weight: 600 }
 .facts { font-size: 14px; display: flex; flex-direction: column; gap: 2px }
+.devices li { padding: 8px 0; border-top: 1px solid var(--line); gap: 8px }
+
+/* ---------- property links & incoming-call card (Shares.jsx) ---------- */
+.live-badge { display: inline-block; font-size: 11px; font-weight: 700; color: var(--up); background: #e7f7ee; border-radius: 99px; padding: 2px 8px; animation: live-pulse 1.6s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .55; } }
+.share-sent { background: var(--field); border-radius: 12px; padding: 10px; margin-top: 10px; display: grid; gap: 8px; }
+.share-sent code { word-break: break-all; font-size: 12px; }
+.shares { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.shares li { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 8px; }
+.viewing-now { border: 1px solid #bfe9d0; }
+.viewing-now h3 { font-size: 15px; margin-bottom: 8px; }
+.viewing-now p { margin: 4px 0; }
+.pill { font-size: 11px; font-weight: 700; background: var(--field); border-radius: 99px; padding: 2px 8px; vertical-align: middle; }
+
+.share-page { max-width: 640px; margin: 0 auto; min-height: 100vh; background: var(--card); padding-bottom: 90px; }
+.share-photos { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 4px; }
+.share-photos img { flex: 0 0 100%; height: min(62vw, 380px); object-fit: cover; scroll-snap-align: start; }
+.share-body { padding: 20px 18px; display: grid; gap: 10px; }
+.share-body h1 { font-size: 24px; }
+.share-body h3 { margin: 8px 0 0; font-size: 15px; }
+.share-price { font-size: 22px; font-weight: 800; color: var(--s1); margin: 0; }
+.share-facts, .share-features { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.share-facts li, .share-features li { background: var(--field); border-radius: 99px; padding: 5px 12px; font-size: 13px; }
+.share-agent { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 12px; }
+.share-gone { background: #fff4e5; color: var(--warn); border-radius: 12px; padding: 10px 12px; margin: 0; }
+.share-bar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; gap: 10px; padding: 12px max(16px, calc(50vw - 304px)); padding-bottom: max(12px, env(safe-area-inset-bottom)); background: rgba(255,255,255,.96); border-top: 1px solid var(--line); }
+.share-bar .button { flex: 1; text-align: center; padding: 14px; font-size: 16px; }
+.share-bar .whatsapp { background: #1fa855; color: #fff; }
+
+.call-overlay { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: grid; gap: 10px; width: min(360px, calc(100vw - 32px)); }
+.call-card { background: #111827; color: #fff; border-radius: 16px; padding: 14px 16px; box-shadow: 0 10px 34px rgba(0,0,0,.35); display: grid; gap: 6px; }
+.call-card h3 { margin: 2px 0 0; font-size: 17px; color: #fff; }
+.call-card p { margin: 0; }
+.call-card .muted { color: #9ca3af; }
+.call-card .pill { background: rgba(255,255,255,.14); color: #fff; }
+.call-card .call-note { font-size: 13px; }
+.call-card .ghost { color: #fff; background: transparent; border-color: rgba(255,255,255,.25); }
+.call-card .button:not(.ghost) { background: #fff; color: #111; justify-self: start; }

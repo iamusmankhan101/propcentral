@@ -7,6 +7,7 @@ test('phone normalization', () => {
   for (const p of ['0300-1234567', '+92 300 1234567', '923001234567', '00923001234567', '3001234567'])
     assert.equal(normalizePhone(p), '923001234567')
   assert.equal(normalizePhone('123'), null)
+  for (const p of ['+971 50 123 4567', '00971501234567', '971-50-1234567']) assert.equal(normalizePhone(p), '971501234567')
 })
 
 test('password policy', () => {

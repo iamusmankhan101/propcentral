@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS phone_calls(id INTEGER PRIMARY KEY, company_id INTEGE
   agent_id INTEGER, agent_ref TEXT, status TEXT NOT NULL, duration INTEGER NOT NULL DEFAULT 0, started_at TEXT, recording_url TEXT, note TEXT, created_at TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS phone_calls_ext ON phone_calls(company_id, ext_id) WHERE ext_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS phone_calls_lead ON phone_calls(lead_id, id);
+CREATE TABLE IF NOT EXISTS call_rings(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL, agent_id INTEGER, phone TEXT NOT NULL, created_at INTEGER NOT NULL);
 `
 
 const pickFirst = (o, keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && String(o[k]).trim() !== '') return o[k] }
@@ -34,6 +35,7 @@ export function normalizeCall(b, normalizePhone) {
   const t = started ? new Date(/^\d{10}$/.test(String(started)) ? +started * 1000 : /^\d{13}$/.test(String(started)) ? +started : started) : null
   return {
     direction: dir, direction_given: !!direction,
+    ringing: /^(ring|ringing|incoming|alerting|offered|start(ed)?)$/.test(statusRaw),
     customer_phone: normalizePhone(customerRaw),
     agent_ext: String(pickFirst(b, ['extension', 'agent_extension', 'ext', 'agent_ext']) ?? '').trim() || null,
     agent_email: String(pickFirst(b, ['agent_email', 'agent']) ?? '').trim().toLowerCase() || null,
@@ -55,14 +57,20 @@ export function registerTelephonyIngest({ app, crypto, one, run, now, safeEqual,
     if (!cfg || !safeEqual(key, cfg.api_key)) throw err(401, 'Invalid API key')
     const c = normalizeCall(req.body, normalizePhone), company = cfg.company_id
     if (!c.customer_phone) throw err(400, "The customer's phone number is missing or invalid")
-    if (c.ext_id) { // exchanges retry: a call is stored once
-      const have = one('SELECT id, lead_id FROM phone_calls WHERE company_id=? AND ext_id=?', company, c.ext_id)
-      if (have) return res.json({ id: have.id, lead_id: have.lead_id, duplicate: true })
-    }
     // which agent: by extension, email or mobile number, always inside this company
     const agent = (c.agent_ext && one('SELECT id FROM users WHERE extension=? AND active=1 AND (id=? OR owner_id=?)', c.agent_ext, company, company))
       || (c.agent_email && one('SELECT id FROM users WHERE lower(email)=? AND active=1 AND (id=? OR owner_id=?)', c.agent_email, company, company))
       || (c.agent_phone && one('SELECT id FROM users WHERE phone=? AND active=1 AND (id=? OR owner_id=?)', c.agent_phone, company, company)) || null
+    // a call that is ringing now: the agent's screen shows who is calling (the finished call is posted again later and logged)
+    if (c.ringing) {
+      run('DELETE FROM call_rings WHERE created_at<?', Date.now() - 2 * 6e4)
+      run('INSERT INTO call_rings(company_id,agent_id,phone,created_at) VALUES(?,?,?,?)', company, agent?.id ?? null, c.customer_phone, Date.now())
+      return res.json({ ok: true, ringing: true, matched_agent: !!agent })
+    }
+    if (c.ext_id) { // exchanges retry: a call is stored once
+      const have = one('SELECT id, lead_id FROM phone_calls WHERE company_id=? AND ext_id=?', company, c.ext_id)
+      if (have) return res.json({ id: have.id, lead_id: have.lead_id, duplicate: true })
+    }
     const contact = one('SELECT id, name FROM contacts WHERE phone=?', c.customer_phone)
     let lead = contact && one('SELECT * FROM leads WHERE contact_id=? AND company_id=? AND deleted=0 ORDER BY id DESC', contact.id, company)
     // an unknown number that phones the company becomes a lead (assigned to the agent who took the call); an unknown number we called does not
@@ -109,6 +117,11 @@ export default function registerTelephony({ app, crypto, one, all, run, err, can
   app.post('/api/tel/config/rotate', admin, (req, res) => {
     run('INSERT INTO tel_config(company_id,api_key,updated_at) VALUES(?,?,?) ON CONFLICT(company_id) DO UPDATE SET api_key=excluded.api_key, updated_at=excluded.updated_at', co(req.user), crypto.randomBytes(24).toString('hex'), now())
     res.json({ api_key: keyOf(req.user) })
+  })
+  // calls ringing for me right now (a ring no extension matched goes to the company's admins)
+  app.get('/api/calls/ringing', (req, res) => {
+    res.json(all(`SELECT id, phone, created_at FROM call_rings WHERE company_id=? AND created_at>? AND (agent_id=? OR (agent_id IS NULL AND ?)) ORDER BY id DESC LIMIT 3`,
+      co(req.user), Date.now() - 45e3, req.user.id, can(req.user, 'settings') ? 1 : 0))
   })
   app.get('/api/leads/:id/phone-calls', (req, res) => {
     const lead = scopedLead(req.user, req.params.id)

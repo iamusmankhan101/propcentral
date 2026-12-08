@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -40,24 +41,24 @@ async function boot(t) {
 
 const post = (base, route, body, token) => fetch(base + route, {
   method: 'POST',
-  headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+  headers: { 'content-type': 'application/json', ...auth(token) },
   body: JSON.stringify(body),
 })
-const login = (base, email) => post(base, '/login', { email, password: 'password123' }).then(r => r.json()).then(d => d.token)
+const login = (base, email) => post(base, '/login', { email, password: 'password123' }).then(sessionFrom)
 
 test('lead CSV and XLSX exports are valid import files', async t => {
   const base = await boot(t)
   const token = await login(base, 'admin@propcentral.local')
   assert.ok(token)
 
-  const users = await fetch(base + '/users', { headers: { authorization: 'Bearer ' + token } }).then(r => r.json())
+  const users = await fetch(base + '/users', { headers: { ...auth(token) } }).then(r => r.json())
   const agent = users.find(u => u.role === 'agent' && u.active)
   assert.ok(agent)
   const created = await post(base, '/leads', { name: 'Round Trip Lead', phone: '03001234567', source: 'Website', agent_id: agent.id }, token)
   assert.equal(created.status, 200)
 
   const date = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10)
-  const performance = await fetch(base + '/users/performance?date=' + date, { headers: { authorization: 'Bearer ' + token } })
+  const performance = await fetch(base + '/users/performance?date=' + date, { headers: { ...auth(token) } })
   assert.equal(performance.status, 200)
   const performanceRows = (await performance.json()).rows
   const agentPerformance = performanceRows.find(u => u.id === agent.id)
@@ -65,7 +66,7 @@ test('lead CSV and XLSX exports are valid import files', async t => {
   assert.ok(agentPerformance.daily_leads >= 1)
   assert.ok(agentPerformance.total_leads >= 1)
 
-  const csv = await fetch(base + '/leads/export', { headers: { authorization: 'Bearer ' + token } })
+  const csv = await fetch(base + '/leads/export', { headers: { ...auth(token) } })
   assert.equal(csv.status, 200)
   assert.match(csv.headers.get('content-type') || '', /text\/csv/)
   const csvRows = parseCsv(await csv.text())
@@ -79,7 +80,7 @@ test('lead CSV and XLSX exports are valid import files', async t => {
   assert.equal(dryRun.status, 200)
   assert.equal((await dryRun.json()).report[0].status, 'duplicate')
 
-  const xlsx = await fetch(base + '/leads/export.xlsx', { headers: { authorization: 'Bearer ' + token } })
+  const xlsx = await fetch(base + '/leads/export.xlsx', { headers: { ...auth(token) } })
   assert.equal(xlsx.status, 200)
   assert.match(xlsx.headers.get('content-type') || '', /spreadsheetml/)
   const workbook = XLSX.read(Buffer.from(await xlsx.arrayBuffer()))

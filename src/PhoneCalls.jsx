@@ -1,3 +1,4 @@
+import { SimulateCall } from './Shares.jsx'
 import { useState } from 'react'
 import { api, useApi, useAction, fmt } from './api.js'
 
@@ -40,6 +41,7 @@ export function PhoneCallsSettings() {
   const sample = `curl -X POST ${c.endpoint} \\\n  -H "x-api-key: ${shown ? c.api_key : 'YOUR_KEY'}" -H "content-type: application/json" \\\n  -d '{"call_id":"1001","direction":"in","from":"03001234567","extension":"101","duration":125,"status":"answered","recording_url":"https://..."}'`
   return (
     <div>
+      <SimulateCall />
       <div className="card">
         <p className="muted">Your phone exchange (the main number that rings your agents) records the calls. When a call ends, the exchange sends its details here, and the CRM adds it to the right lead with a link to the recording. Nothing is dialled from the CRM and no audio is stored here.</p>
         <p>Web address for the exchange <code>{c.endpoint}</code> <button className="ghost" onClick={() => copy(c.endpoint)}>Copy</button></p>

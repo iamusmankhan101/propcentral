@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -73,14 +74,14 @@ test('API refuses abusive requests and replies with security headers', async t =
   assert.equal(resend.status, 200)
   assert.equal((await resend.json()).email_sent, false, 'a resend that never leaves cannot be reported as success')
 
-  const token = (await (await post(base, '/login', { email: 'admin@propcentral.local', password: 'password123' })).json()).token
-  const auth = { authorization: 'Bearer ' + token }
-  const project = await post(base, '/projects', { name: 'Security Test ' + Date.now(), city: 'Lahore', kind: 'land', marla_sqft: 225 }, auth)
+  const token = sessionFrom(await post(base, '/login', { email: 'admin@propcentral.local', password: 'password123' }))
+  const hdr = { ...auth(token) }
+  const project = await post(base, '/projects', { name: 'Security Test ' + Date.now(), city: 'Lahore', kind: 'land', marla_sqft: 225 }, hdr)
   assert.equal(project.status, 200)
   const { id } = await project.json()
   const svg = '<svg xmlns="http://www.w3.org/2000/svg"><g id="plots"/></svg>'
-  assert.equal((await fetch(`${base}/projects/${id}/map`, { method: 'PUT', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify({ svg }) })).status, 200)
-  const map = await fetch(`${base}/projects/${id}/map`, { headers: auth })
+  assert.equal((await fetch(`${base}/projects/${id}/map`, { method: 'PUT', headers: { 'content-type': 'application/json', ...hdr }, body: JSON.stringify({ svg }) })).status, 200)
+  const map = await fetch(`${base}/projects/${id}/map`, { headers: hdr })
   assert.equal(map.status, 200)
   assert.match(map.headers.get('content-security-policy') || '', /^sandbox;/, 'shared SVGs cannot run script on our origin')
 })
@@ -100,8 +101,8 @@ test('requests per address are capped with Retry-After', async t => {
 
 test('password reset, role checks, account isolation and SQL-injection shapes', async t => {
   const base = await boot(t, portC)
-  const tokenOf = async (email, password = 'password123') => (await (await post(base, '/login', { email, password })).json()).token
-  const get = (path, token) => fetch(base + path, { headers: { authorization: 'Bearer ' + token } })
+  const tokenOf = async (email, password = 'password123') => sessionFrom(await post(base, '/login', { email, password }))
+  const get = (path, token) => fetch(base + path, { headers: { ...auth(token) } })
 
   const weak = await post(base, '/reset-password', { token: 'a'.repeat(64), password: 'short' })
   assert.equal(weak.status, 400)
@@ -112,7 +113,7 @@ test('password reset, role checks, account isolation and SQL-injection shapes', 
   const a2 = await tokenOf('agent2@propcentral.local')
 
   assert.equal((await get('/users', a1)).status, 403, 'agents cannot list users')
-  assert.equal((await fetch(`${base}/settings/statuses`, { method: 'PUT', headers: { authorization: 'Bearer ' + a1, 'content-type': 'application/json' }, body: '{}' })).status, 403, 'agents cannot change settings')
+  assert.equal((await fetch(`${base}/settings/statuses`, { method: 'PUT', headers: { ...auth(a1), 'content-type': 'application/json' }, body: '{}' })).status, 403, 'agents cannot change settings')
 
   const users = await (await get('/users', admin)).json()
   const agent2 = users.find(u => u.email === 'agent2@propcentral.local')
@@ -127,7 +128,7 @@ test('password reset, role checks, account isolation and SQL-injection shapes', 
   assert.equal(inj.status, 200)
   assert.equal((await inj.json()).rows.length, 0, 'search input is bound, not concatenated')
 
-  const issued = await (await post(base, `/users/${agent2.id}/reset-password`, {}, { authorization: 'Bearer ' + admin })).json()
+  const issued = await (await post(base, `/users/${agent2.id}/reset-password`, {}, { ...auth(admin) })).json()
   assert.match(issued.token, /^[a-f0-9]{64}$/)
   assert.equal((await post(base, '/reset-password', { token: issued.token, password: 'NewPass2026x' })).status, 200)
   assert.equal((await get('/meta', a2)).status, 401, 'a reset signs the account out everywhere')
@@ -135,7 +136,7 @@ test('password reset, role checks, account isolation and SQL-injection shapes', 
   assert.equal((await post(base, '/login', { email: 'agent2@propcentral.local', password: 'NewPass2026x' })).status, 200)
   assert.equal((await post(base, '/reset-password', { token: issued.token, password: 'Another2026x' })).status, 400, 'a reset link works once')
 
-  const patch = (id, body) => fetch(`${base}/users/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + admin }, body: JSON.stringify(body) })
+  const patch = (id, body) => fetch(`${base}/users/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...auth(admin) }, body: JSON.stringify(body) })
   const agent1 = users.find(u => u.email === 'agent1@propcentral.local')
   assert.equal((await patch(agent1.id, { available: true })).status, 200)
   assert.equal((await get('/meta', a1)).status, 200, 'a boolean in a body never reaches the driver: libsql panics on bool bindings and takes the whole API down')
@@ -147,9 +148,9 @@ test('password reset, role checks, account isolation and SQL-injection shapes', 
 
 test('leads delete for admins only, and never while they hold a booking', async t => {
   const base = await boot(t, portD)
-  const tokenOf = async email => (await (await post(base, '/login', { email, password: 'password123' })).json()).token
-  const get = (path, token) => fetch(base + path, { headers: { authorization: 'Bearer ' + token } })
-  const del = (id, token) => fetch(`${base}/leads/${id}`, { method: 'DELETE', headers: { authorization: 'Bearer ' + token } })
+  const tokenOf = async email => sessionFrom(await post(base, '/login', { email, password: 'password123' }))
+  const get = (path, token) => fetch(base + path, { headers: { ...auth(token) } })
+  const del = (id, token) => fetch(`${base}/leads/${id}`, { method: 'DELETE', headers: { ...auth(token) } })
   const listIds = async token => (await (await get('/leads?size=50', token)).json()).rows.map(l => l.id)
   const admin = await tokenOf('admin@propcentral.local')
   const agent = await tokenOf('agent1@propcentral.local')
@@ -163,7 +164,7 @@ test('leads delete for admins only, and never while they hold a booking', async 
   const unit = project.units.find(u => u.status === 'Available')
   const allot = await post(base, `/units/${unit.id}/allot`,
     { status: 'Booked', expected: unit.status, sale_date: '2026-11-01', lead_id: booked.id, price: unit.price.total },
-    { authorization: 'Bearer ' + admin })
+    { ...auth(admin) })
   assert.equal(allot.status, 200, 'the booking goes through')
   const { allotment_no } = await allot.json()
 
@@ -181,11 +182,11 @@ test('leads delete for admins only, and never while they hold a booking', async 
 
 test('signed-in password checks are rate limited per account', async t => {
   const base = await boot(t, 45000 + (process.pid % 1000))
-  const token = (await (await post(base, '/login', { email: 'agent1@propcentral.local', password: 'password123' })).json()).token
-  const auth = { authorization: 'Bearer ' + token }
-  for (let i = 0; i < 5; i++) assert.equal((await post(base, '/me/password', { current: 'wrong' + i, password: 'NewPass2026x' }, auth)).status, 400)
-  const sixth = await post(base, '/me/password', { current: 'password123', password: 'NewPass2026x' }, auth)
+  const token = sessionFrom(await post(base, '/login', { email: 'agent1@propcentral.local', password: 'password123' }))
+  const hdr = { ...auth(token) }
+  for (let i = 0; i < 5; i++) assert.equal((await post(base, '/me/password', { current: 'wrong' + i, password: 'NewPass2026x' }, hdr)).status, 400)
+  const sixth = await post(base, '/me/password', { current: 'password123', password: 'NewPass2026x' }, hdr)
   assert.equal(sixth.status, 429, 'the sixth guess is refused even with the right password')
   assert.ok(sixth.headers.get('retry-after'))
-  assert.equal((await post(base, '/me/2fa/disable', { password: 'password123' }, auth)).status, 429, '2FA disable shares the same counter')
+  assert.equal((await post(base, '/me/2fa/disable', { password: 'password123' }, hdr)).status, 429, '2FA disable shares the same counter')
 })

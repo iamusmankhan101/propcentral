@@ -17,6 +17,7 @@ import Properties, { PropertyPage, RentReceipt } from './Properties.jsx'
 import { HrOverview, Employees, Attendance, Leave, Payroll, PayrollRun, Payslip } from './Hr.jsx'
 import { AccOverview, AccLedger, AccBills, AccAccounts } from './Accounting.jsx'
 import { WaInbox, IncomingCalls } from './WhatsApp.jsx'
+import { SharePage, CallOverlay } from './Shares.jsx'
 import BookingForm from './BookingForm.jsx'
 import Portal from './Portal.jsx'
 import Icon from './Icon.jsx'
@@ -75,7 +76,7 @@ function Login() {
         }
         return
       }
-      localStorage.token = r.token; sessionStorage.logoIntro = '1'; location.reload()
+      sessionStorage.logoIntro = '1'; location.reload() // the session cookie is already set
     })
   }
   const resendVerification = async () => {
@@ -252,7 +253,7 @@ function Bell() {
   const [data, load] = useApi('/notifications')
   const [open, setOpen] = useState(false)
   const box = useRef()
-  useEffect(() => { const t = setInterval(load, 30e3); return () => clearInterval(t) }, [load])
+  useEffect(() => { const t = setInterval(load, 15e3); return () => clearInterval(t) }, [load])
   useEffect(() => { // close on a click outside or Escape
     if (!open) return
     const out = e => box.current.contains(e.target) || setOpen(false)
@@ -437,7 +438,14 @@ function MoreMenu({ items, path, home }) {
 export default function App() {
   const [route, setRoute] = useState(location.hash.slice(1) || '/')
   const searchInput = useRef()
-  const [meta, reloadMeta, metaError] = useApi(localStorage.token ? '/meta' : null)
+  const [meta, reloadMeta, metaError] = useApi('/meta')
+  const [signedOut, setSignedOut] = useState(false)
+  useEffect(() => {
+    localStorage.removeItem('token') // left over from before cookie sessions
+    const f = () => setSignedOut(true)
+    addEventListener('signed-out', f)
+    return () => removeEventListener('signed-out', f)
+  }, [])
   const isPlatform = meta?.me?.role === 'platform'
 
   useEffect(() => {
@@ -465,7 +473,7 @@ export default function App() {
   // The platform owner has no CRM pages: anything that is not Accounts goes home
   useEffect(() => {
     if (!isPlatform) return
-    const special = route.startsWith('/reset') || route.startsWith('/map/') || route.startsWith('/portal/') || route.startsWith('/verify-email')
+    const special = route.startsWith('/reset') || route.startsWith('/map/') || route.startsWith('/portal/') || route.startsWith('/s/') || route.startsWith('/verify-email')
     if (!special && (route.split('?')[0] || '/') !== '/users') go('/users')
   }, [isPlatform, route])
 
@@ -476,9 +484,11 @@ export default function App() {
   if (route.startsWith('/verify-email')) return <div className="login-page"><div className="login-side"><div className="login"><h1>Invalid link</h1><p className="error">No verification token found.</p><a href="#/">Back to sign in</a></div></div></div>
   const shared = route.match(/^\/map\/([\w-]+)$/)?.[1]
   if (shared) return <PublicMap token={shared} /> // client link: no login
+  const share = route.match(/^\/s\/([\w-]+)(?:\?v=(\d+))?$/)
+  if (share) return <SharePage token={share[1]} view={share[2]} /> // property link a lead opens: no login
   const portal = route.match(/^\/portal\/([a-f0-9]+)(?:\/receipts\/(\d+))?$/)
   if (portal) return <Portal token={portal[1]} receipt={portal[2]} key={route} /> // buyer link: no login
-  if (!localStorage.token) return <Login />
+  if (signedOut) return <Login />
   if (metaError) return <p className="error">{metaError}</p>
   if (!meta) return <p className="muted pad">Loading…</p>
 
@@ -539,7 +549,7 @@ export default function App() {
   const homePath = isPlatform ? '/users' : '/'
   const home = path === homePath
 
-  const logout = async () => { await api('/logout', { body: {} }).catch(() => {}); delete localStorage.token; go('/'); location.reload() }
+  const logout = async () => { await api('/logout', { body: {} }).catch(() => {}); go('/'); location.reload() }
   const toggleAvailable = async () => { await api('/me/available', { body: { available: !meta.me.available } }); reloadMeta() }
   const search = e => {
     const { q } = formData(e)
@@ -585,6 +595,7 @@ export default function App() {
               )}
               {!isPlatform && <Bell />}
               {!isPlatform && meta.wa?.calling && <IncomingCalls />}
+              {!isPlatform && <CallOverlay />}
               <InstallPrompt />
               {!isPlatform && propertyOn && <a className="glass button" href="#/leads?new=1"><Icon name="plus" size={16} /><span className="label">Add lead</span></a>}
             </div>

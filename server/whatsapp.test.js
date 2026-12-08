@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import http from 'node:http'
@@ -41,8 +42,8 @@ test('WhatsApp: connect, inbound message, 24h rule, call permission and a full c
   t.after(async () => { child.kill(); fake.close(); await sleep(300); for (const f of [dbPath, dbPath + '-wal', dbPath + '-shm']) fs.rmSync(f, { force: true }) })
   const base = `http://localhost:${port}/api`
   for (let i = 0; i < 240; i++) { try { if ((await fetch(base + '/health')).ok) break } catch {} await sleep(100) }
-  const call = (m, p, tok, body, headers = {}) => fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}), ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
-  const login = async e => (await (await call('POST', '/login', null, { email: e, password: 'password123' })).json()).token
+  const call = (m, p, tok, body, headers = {}) => fetch(base + p, { method: m, headers: { 'content-type': 'application/json', ...(tok ? { ...auth(tok) } : {}), ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
+  const login = async e => sessionFrom(await call('POST', '/login', null, { email: e, password: 'password123' }))
   const admin = await login('admin@propcentral.local'), agent = await login('agent1@propcentral.local')
 
   assert.equal((await (await call('GET', '/wa/status', admin)).json()).connected, false, 'nothing is connected at first')

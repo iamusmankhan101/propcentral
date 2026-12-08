@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -35,9 +36,9 @@ test('social planner: draft, approval, auto-pause, publishing, tracking and lead
   t.after(async () => { child.kill(); await sleep(300); for (const f of [dbPath, dbPath + '-wal', dbPath + '-shm']) fs.rmSync(f, { force: true }) })
   const base = `http://127.0.0.1:${port}/api`
   for (let i = 0; i < 200; i++) { try { if ((await fetch(base + '/health')).ok) break } catch {} await sleep(100) }
-  const call = (m, p, tok, body, h = {}) => fetch(base + p, { method: m, redirect: 'manual', headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}), ...h }, body: body && JSON.stringify(body) })
+  const call = (m, p, tok, body, h = {}) => fetch(base + p, { method: m, redirect: 'manual', headers: { 'content-type': 'application/json', ...(tok ? { ...auth(tok) } : {}), ...h }, body: body && JSON.stringify(body) })
   const json = r => r.json()
-  const login = async email => (await json(await call('POST', '/login', null, { email, password: 'password123' }))).token
+  const login = async email => sessionFrom(await call('POST', '/login', null, { email, password: 'password123' }))
   const A = await login('admin@propcentral.local'), agent = await login('agent1@propcentral.local')
 
   const project = (await json(await call('GET', '/projects', A)))[0]

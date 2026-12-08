@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { sessionFrom, auth } from './test-session.js'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -49,11 +50,11 @@ async function boot(t, env = {}) {
   }
   throw new Error('server did not start')
 }
-const login = async (base, email) => (await (await fetch(`${base}/login`, {
+const login = async (base, email) => sessionFrom(await fetch(`${base}/login`, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'password123' }),
-})).json()).token
+}))
 const ask = (base, token, text) => fetch(`${base}/assistant`, {
-  method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+  method: 'POST', headers: { 'content-type': 'application/json', ...auth(token) },
   body: JSON.stringify({ messages: [{ role: 'user', content: text }] }),
 })
 const toolResults = calls => calls.at(-1).messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content))
@@ -99,11 +100,11 @@ test('agents only see their own numbers in assistant tools', async t => {
   const base = await boot(t, { GROQ_API_KEY: 'test-key', GROQ_BASE_URL: stub.url })
   const admin = await login(base, 'admin@propcentral.local')
   const agent = await login(base, 'agent1@propcentral.local')
-  const users = await (await fetch(`${base}/users`, { headers: { authorization: 'Bearer ' + admin } })).json()
+  const users = await (await fetch(`${base}/users`, { headers: { ...auth(admin) } })).json()
   const idOf = email => users.find(x => x.email === email).id
   const addLead = async (name, agentEmail) => {
     const r = await fetch(`${base}/leads`, {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + admin },
+      method: 'POST', headers: { 'content-type': 'application/json', ...auth(admin) },
       body: JSON.stringify({ name, phone: `0300${Math.floor(Math.random() * 1e8)}`, source: 'Facebook', agent_id: idOf(agentEmail) }),
     })
     assert.equal(r.status, 200, await r.text())

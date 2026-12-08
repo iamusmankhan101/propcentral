@@ -11,6 +11,7 @@ import registerAccounting, { ACC_SCHEMA } from './accounting.js'
 import registerWhatsapp, { registerWhatsappWebhook, WA_SCHEMA } from './whatsapp.js'
 import registerTelephony, { registerTelephonyIngest, TEL_SCHEMA } from './telephony.js'
 import registerSocial, { registerSocialPublic, SOCIAL_SCHEMA } from './social.js'
+import registerShares, { registerSharesPublic, SHARES_SCHEMA } from './shares.js'
 import { newSecret, checkTotp } from './totp.js'
 import { PLANS, MODULES, parseModules, planOf, planName, limitLabel, plansFor, SUPPORT_WHATSAPP } from '../shared/plans.js'
 
@@ -49,7 +50,7 @@ const dbToken = clean(process.env.CRM_DATABASE_TOKEN) || clean(process.env.TURSO
 const remote = /^(libsql|https?):/i.test(dbUrl)
 // /api/health may report where a remote database lives, but only the hostname: never the token or path
 const dbHost = remote ? (() => { try { return new URL(dbUrl.replace(/^libsql:/, 'https:')).hostname || null } catch { return null } })() : null
-const SCHEMA_VERSION = '24' // 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
+const SCHEMA_VERSION = '25' // 25: hashed cookie sessions (user_sessions), old raw-token sessions dropped; 24: social_posts, leads.post_id; 23: allotments.checklist (booking papers); 22: users.extension for the phone-exchange call log; 21: WhatsApp incoming calls and recordings; 20: company_id on leads, dealers, listings, branches, teams (tenant isolation); 19: company letterhead column (users.brand); 18: repair the seeded workspace owner role
 // Every plan starts with a free trial. TRIAL_DAYS=0 is how the tests (and a demo) force the lock immediately.
 const TRIAL_DAYS = Number.isFinite(+process.env.TRIAL_DAYS) && process.env.TRIAL_DAYS !== '' ? +process.env.TRIAL_DAYS : 7
 const trialEndsAt = () => new Date(Date.now() + TRIAL_DAYS * 864e5).toISOString()
@@ -68,7 +69,6 @@ CREATE TABLE IF NOT EXISTS branches(id INTEGER PRIMARY KEY, name TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY, name TEXT NOT NULL, branch_id INTEGER REFERENCES branches(id));
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, phone TEXT, pass TEXT NOT NULL,
   role TEXT NOT NULL, team_id INTEGER, branch_id INTEGER, active INTEGER DEFAULT 1, available INTEGER DEFAULT 1, max_open INTEGER DEFAULT 300, last_assigned_at TEXT);
-CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at TEXT);
 CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id);
 CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY, name TEXT, phone TEXT UNIQUE NOT NULL, alt_phones TEXT, email TEXT, cnic TEXT, created_at TEXT);
@@ -149,6 +149,10 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
 
   // Auth throttle counters must exist on databases created before this table was added
   db.exec('CREATE TABLE IF NOT EXISTS rate_limits(key TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL)')
+  // hashed cookie sessions (schema 25): upgraded databases never ran the fresh-install block above
+  db.exec(`CREATE TABLE IF NOT EXISTS user_sessions(id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL,
+    last_seen_at TEXT, user_agent TEXT, ip TEXT);
+    CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);`)
   db.exec('CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at INTEGER NOT NULL, used_at TEXT)')
 
   db.exec(`CREATE TABLE IF NOT EXISTS payment_requests(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, plan TEXT, amount INTEGER, method TEXT, reference TEXT, note TEXT,
@@ -159,6 +163,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
   db.exec(WA_SCHEMA) // WhatsApp inbox and calling tables (server/whatsapp.js)
   db.exec(TEL_SCHEMA) // phone-exchange call log (server/telephony.js)
   db.exec(SOCIAL_SCHEMA) // social planner posts (server/social.js)
+  db.exec(SHARES_SCHEMA) // trackable property links (server/shares.js)
 
   // columns added after first release: run the migration once per schema version, not on every cold start
   const schemaVersion = tablesReady && db.prepare(`SELECT value FROM settings WHERE key='schema_version'`).get()?.value
@@ -183,6 +188,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
     addColumn('allotments', 'form', 'TEXT') // booking application form: father name, address, nominee…
     addColumn('allotments', 'checklist', 'TEXT') // booking papers received: {"item": {at, by}}
     addColumn('leads', 'post_id', 'INTEGER') // the social post that brought the lead (server/social.js)
+    db.exec('DROP TABLE IF EXISTS sessions') // raw-token sessions from before 25: everyone signs in once more
     addColumn('commissions', 'note', 'TEXT') // reason for a manual adjustment or cancellation
     addColumn('users', 'totp_secret', 'TEXT')
     addColumn('users', 'commission_rate', 'REAL')
@@ -684,6 +690,27 @@ app.use('/api', (req, res, next) => {
 
 // Login is throttled per IP (all attempts) and per account (failed attempts), so neither a single
 // address nor a single account can be hammered; a successful sign-in clears that account's failures.
+// ---- sessions: random 32-byte id in an HttpOnly cookie, only its SHA-256 in the database, hard 7-day expiry ----
+const SESSION_COOKIE = 'ec_session', SESSION_MS = 7 * 864e5
+const sha256 = hashToken
+const cookieOf = (req, name) => {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=')
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim()
+  }
+  return ''
+}
+// req.secure honours X-Forwarded-Proto (trust proxy is on), so Vercel and other HTTPS proxies get Secure cookies
+const cookieOpts = req => ({ httpOnly: true, sameSite: 'lax', path: '/', secure: process.env.NODE_ENV === 'production' || req.secure })
+function startSession(req, res, userId) {
+  const id = crypto.randomBytes(32).toString('hex')
+  run('INSERT INTO user_sessions(id_hash,user_id,created_at,expires_at,last_seen_at,user_agent,ip) VALUES(?,?,?,?,?,?,?)',
+    sha256(id), userId, now(), Date.now() + SESSION_MS, now(), String(req.headers['user-agent'] || '').slice(0, 300) || null, req.ip || null)
+  run('DELETE FROM user_sessions WHERE expires_at<?', Date.now())
+  res.cookie(SESSION_COOKIE, id, { ...cookieOpts(req), maxAge: SESSION_MS })
+}
+const clearSession = (req, res) => res.clearCookie(SESSION_COOKIE, cookieOpts(req))
+
 app.post('/api/login', async (req, res) => {
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : ''
   const password = typeof req.body.password === 'string' ? req.body.password : ''
@@ -756,10 +783,9 @@ app.post('/api/login', async (req, res) => {
     }
   }
   rateClear(userKey)
-  const token = crypto.randomBytes(32).toString('hex')
-  run('INSERT INTO sessions VALUES(?,?,?)', token, u.id, now())
+  startSession(req, res, u.id)
   audit(u.id, 'login', 'user', u.id, null, req.ip)
-  res.json({ token })
+  res.json({ ok: true })
 })
 
 // Self-service sign-up: creates an inactive account; email verification activates it.
@@ -889,7 +915,7 @@ app.post('/api/reset-password', (req, res) => {
   if (!u) throw err(400, 'This reset link is no longer usable. Ask an admin for a new one.')
   run('UPDATE users SET pass=? WHERE id=?', hash(pass), u.id)
   run('UPDATE password_resets SET used_at=? WHERE token_hash=?', now(), row.token_hash)
-  run('DELETE FROM sessions WHERE user_id=?', u.id) // a reset signs the account out everywhere
+  run('DELETE FROM user_sessions WHERE user_id=?', u.id) // a reset signs the account out everywhere
   audit(u.id, 'password_reset', 'user', u.id, null, req.ip)
   res.json({ ok: true })
 })
@@ -950,6 +976,49 @@ registerWhatsappWebhook({ app, crypto, one, all, run, tx, now, safeEqual, addAct
 registerTelephonyIngest({ app, crypto, one, run, now, safeEqual, createLead, addActivity, notify, normalizePhone: L.normalizePhone, err })
 const waNumberOf = companyId => one('SELECT display_number FROM wa_config WHERE company_id=?', companyId)?.display_number
 registerSocialPublic({ app, one, run, waNumberOf })
+
+// ---- property links: the listing or project unit a link points at, as the public page shows it ----
+const companyOfProject = pid => one('SELECT COALESCE(u.owner_id,u.id) c FROM projects p JOIN users u ON u.id=p.created_by WHERE p.id=?', pid)?.c ?? null
+function shareItem(kind, id) {
+  if (kind === 'listing') {
+    const l = one('SELECT * FROM listings WHERE id=?', id)
+    if (!l) return null
+    return { company_id: l.company_id, kind, title: l.title || [l.bedrooms && l.bedrooms + ' bed', l.property_type, l.area && 'in ' + l.area].filter(Boolean).join(' '),
+      purpose: l.purpose, property_type: l.property_type, price: l.price, status: l.status, size: l.size, uom: l.uom, bedrooms: l.bedrooms,
+      location: [l.area, l.city].filter(Boolean).join(', '), features: listOf(l.features), description: null,
+      photos: all(`SELECT token FROM media WHERE entity='listing' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 12`, id).map(m => '/api/files/' + m.token) }
+  }
+  if (kind === 'unit') {
+    const un0 = one('SELECT project_id FROM units WHERE id=?', id)
+    if (!un0) return null
+    const p = projectRow(un0.project_id), un = pricedUnits(p, 'un.id=?', id)[0]
+    return { company_id: companyOfProject(p.id), kind, title: `${p.name} ${unitLabel(un)}, ${un.size ?? ''} ${un.uom} ${un.unit_type}`.replace(/\s+/g, ' '),
+      purpose: 'Sale', property_type: un.unit_type, price: un.price?.total ?? null, status: un.status, size: un.size, uom: un.uom, bedrooms: null,
+      location: [p.name, p.city].filter(Boolean).join(', '), features: [un.facing && un.facing + ' facing', ...listOf(un.features)].filter(Boolean), description: p.notes || null,
+      photos: all('SELECT data FROM unit_photos WHERE unit_id=? ORDER BY id LIMIT 12', id).map(x => x.data) }
+  }
+  return null
+}
+const listOf = v => {
+  if (!v) return []
+  try { const a = JSON.parse(v); if (Array.isArray(a)) return a.map(String) } catch { /* comma text */ }
+  return String(v).split(/[,\n]/).map(x => x.trim()).filter(Boolean)
+}
+// what an agent can send: available listings and project units of the company, matched on the search text
+function shareables(company, q) {
+  const like = '%' + q + '%'
+  const listings = all(`SELECT id FROM listings WHERE company_id=? AND status='Available' AND (? = '' OR title LIKE ? OR area LIKE ? OR property_type LIKE ?) ORDER BY id DESC LIMIT 15`, company, q, like, like, like)
+  const units = all(`SELECT un.id FROM units un JOIN projects p ON p.id=un.project_id JOIN users cr ON cr.id=p.created_by
+    WHERE un.status='Available' AND (cr.id=? OR cr.owner_id=?) AND (? = '' OR p.name LIKE ? OR un.unit_no LIKE ? OR un.block LIKE ? OR un.unit_type LIKE ?) ORDER BY p.name, un.id LIMIT 15`, company, company, q, like, like, like, like)
+  return [...listings.map(r => ['listing', r.id]), ...units.map(r => ['unit', r.id])]
+    .map(([kind, id]) => { const it = shareItem(kind, id); return it && { kind, id, title: it.title, price: it.price } }).filter(Boolean)
+}
+// the company of whoever is signed in on this browser (the agent opening their own link), or null
+const sessionCompany = req => {
+  const sid = cookieOf(req, SESSION_COOKIE)
+  return /^[a-f0-9]{64}$/.test(sid) ? one('SELECT COALESCE(u.owner_id,u.id) c FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.id_hash=? AND s.expires_at>?', sha256(sid), Date.now())?.c ?? null : null
+}
+registerSharesPublic({ app, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf: shareItem, waNumberOf })
 
 async function importFbLead(id) {
   planCap(systemAccount(), 'leads')
@@ -1037,18 +1106,22 @@ app.get('/api/overlay-images/:token', (req, res) => {
 })
 
 // ---- everything below needs a session ----
-app.use('/api', (req, _res, next) => {
-  const token = String(req.headers.authorization || '').replace(/^Bearer /, '')
-  if (!/^[a-f0-9]{64}$/.test(token)) throw err(401, 'Please log in') // keep junk out of the session lookup
-  const u = one(`SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND u.active=1 AND s.created_at>?`,
-    token, new Date(Date.now() - 7 * 864e5).toISOString())
-  if (!u) throw err(401, 'Please log in')
+app.use('/api', (req, res, next) => {
+  const sid = cookieOf(req, SESSION_COOKIE)
+  if (!/^[a-f0-9]{64}$/.test(sid)) throw err(401, 'Please log in') // keep junk out of the session lookup
+  const hash = sha256(sid)
+  const u = one(`SELECT u.*, s.last_seen_at session_seen FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.id_hash=? AND u.active=1 AND s.expires_at>?`, hash, Date.now())
+  if (!u) { clearSession(req, res); throw err(401, 'Please log in') }
+  // Cookies ride along on requests other sites trigger; a header they cannot set proves the write came from this app
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-requested-with'] !== 'ec') throw err(403, 'This request did not come from the app')
+  if (!u.session_seen || Date.now() - Date.parse(u.session_seen) > 5 * 6e4) run('UPDATE user_sessions SET last_seen_at=? WHERE id_hash=?', now(), hash)
+  delete u.session_seen
   // Per account, so switching IPs does not lift the per-IP cap.
   // ponytail: in-memory like the per-IP cap, so each serverless instance counts on its own; move to rate_limits if one account floods several instances
   const wait = overLimit('user:' + u.id, USER_PER_MIN, 60e3)
   if (wait) { const e = err(429, `Too many requests. Try again in ${wait} second${wait === 1 ? '' : 's'}.`); e.retryAfter = wait; throw e }
   req.user = u
-  req.token = token
+  req.sessionHash = hash
   next()
 })
 // Tenant isolation for anything addressed by id: a row of another company is a 404, whatever the role or verb.
@@ -1073,7 +1146,26 @@ app.use('/api/:entity/:id', (req, _res, next) => {
 const guard = perm => (req, _res, next) => (can(req.user, perm) ? next() : next(err(403, 'You do not have permission for this')))
 const log = (req, action, entity, id, data) => audit(req.user.id, action, entity, id, data, req.ip)
 
-app.post('/api/logout', (req, res) => { run('DELETE FROM sessions WHERE token=?', req.token); res.json({ ok: true }) })
+app.post('/api/logout', (req, res) => { run('DELETE FROM user_sessions WHERE id_hash=?', req.sessionHash); clearSession(req, res); res.json({ ok: true }) })
+
+// ---- signed-in devices ----
+const deviceList = (userId, current) => all('SELECT id_hash, created_at, last_seen_at, user_agent, ip FROM user_sessions WHERE user_id=? AND expires_at>? ORDER BY COALESCE(last_seen_at, created_at) DESC', userId, Date.now())
+  .map(({ id_hash, ...s }) => ({ id: id_hash.slice(0, 16), ...s, current: id_hash === current }))
+const sessionById = (userId, id) => /^[a-f0-9]{16}$/.test(id) && one('SELECT id_hash FROM user_sessions WHERE user_id=? AND substr(id_hash,1,16)=?', userId, id)
+app.get('/api/me/sessions', (req, res) => res.json(deviceList(req.user.id, req.sessionHash)))
+app.delete('/api/me/sessions/:id', (req, res) => {
+  const s = sessionById(req.user.id, req.params.id)
+  if (!s) throw err(404, 'That device is already signed out')
+  run('DELETE FROM user_sessions WHERE id_hash=?', s.id_hash)
+  if (s.id_hash === req.sessionHash) clearSession(req, res)
+  log(req, 'session_revoke', 'user', req.user.id)
+  res.json({ ok: true })
+})
+app.post('/api/me/sessions/revoke-others', (req, res) => {
+  const n = run('DELETE FROM user_sessions WHERE user_id=? AND id_hash<>?', req.user.id, req.sessionHash).changes
+  log(req, 'session_revoke_others', 'user', req.user.id, { count: n })
+  res.json({ ok: true, signed_out: n })
+})
 
 // ---- my profile & password ----
 app.patch('/api/me', (req, res) => {
@@ -1091,7 +1183,7 @@ app.post('/api/me/password', (req, res) => {
   const problem = L.passwordProblem(pass)
   if (problem) throw err(400, problem)
   run('UPDATE users SET pass=? WHERE id=?', hash(pass), req.user.id)
-  run('DELETE FROM sessions WHERE user_id=? AND token<>?', req.user.id, req.token) // log out other devices
+  run('DELETE FROM user_sessions WHERE user_id=? AND id_hash<>?', req.user.id, req.sessionHash) // log out other devices
   log(req, 'change_password', 'user', req.user.id)
   res.json({ ok: true })
 })
@@ -1112,7 +1204,7 @@ app.post('/api/me/2fa/enable', (req, res) => {
   rateHit(rateKey('2fa-enable', req.user.id), 5, 15 * 60e3, 'Too many code attempts')
   if (!checkTotp(req.user.totp_secret, req.body.code)) throw err(400, 'That code is not right. Check the time on your phone and try the newest code.')
   run("UPDATE users SET totp_on=1, two_factor_method='totp' WHERE id=?", req.user.id)
-  run('DELETE FROM sessions WHERE user_id=? AND token<>?', req.user.id, req.token) // other devices must log in again with a code
+  run('DELETE FROM user_sessions WHERE user_id=? AND id_hash<>?', req.user.id, req.sessionHash) // other devices must log in again with a code
   log(req, '2fa_on', 'user', req.user.id)
   res.json({ ok: true, method: 'totp' })
 })
@@ -1123,11 +1215,23 @@ app.post('/api/me/2fa/disable', (req, res) => {
   log(req, '2fa_off', 'user', req.user.id)
   res.json({ ok: true })
 })
+app.get('/api/users/:id/sessions', guard('manage_users'), (req, res) => {
+  const target = userInAccount(req.params.id, req.user)
+  if (!target) throw err(404, 'User not found')
+  res.json(deviceList(target.id, req.sessionHash))
+})
+app.post('/api/users/:id/sessions/revoke', guard('manage_users'), (req, res) => {
+  const target = userInAccount(req.params.id, req.user)
+  if (!target) throw err(404, 'User not found')
+  const n = run('DELETE FROM user_sessions WHERE user_id=? AND id_hash<>?', target.id, req.sessionHash).changes // never the admin's own current device
+  log(req, 'session_revoke_all', 'user', target.id, { count: n })
+  res.json({ ok: true, signed_out: n })
+})
 app.post('/api/users/:id/reset-2fa', guard('manage_users'), (req, res) => { // reset
   const target = userInAccount(req.params.id, req.user)
   if (!target) throw err(404, 'User not found')
   run('UPDATE users SET totp_on=0, totp_secret=NULL, two_factor_method=NULL WHERE id=?', req.params.id)
-  run('DELETE FROM sessions WHERE user_id=?', req.params.id)
+  run('DELETE FROM user_sessions WHERE user_id=?', req.params.id)
   log(req, '2fa_reset', 'user', +req.params.id)
   res.json({ ok: true })
 })
@@ -1662,7 +1766,7 @@ app.patch('/api/users/:id', guard('manage_users'), (req, res) => {
     const problem = L.passwordProblem(pass)
     if (problem) throw err(400, problem)
     f.pass = hash(pass)
-    run('DELETE FROM sessions WHERE user_id=?', req.params.id)
+    run('DELETE FROM user_sessions WHERE user_id=?', req.params.id)
   }
   // Choosing a plan (at activation, or moving someone up or down) restarts their 7 days — unless an admin has marked it paid.
   if ('plan' in req.body) {
@@ -1992,7 +2096,7 @@ app.post('/api/platform/accounts/:id/restore', platformOnly, (req, res) => {
     return Object.fromEntries(WS_ORDER.filter(k => tables.includes(k))
       .map(k => [k, (rows[k] || []).filter(r => !keep[k]?.has(r.id)).length]))
   })()
-  if (uid.length) run(`DELETE FROM sessions WHERE user_id IN (${marks(uid.length)})`, ...uid)
+  if (uid.length) run(`DELETE FROM user_sessions WHERE user_id IN (${marks(uid.length)})`, ...uid)
   log(req, 'restore', 'workspace', id, restored)
   res.json({ ok: true, restored, generated_at: bundle.generated_at })
 })
@@ -2008,7 +2112,7 @@ app.delete('/api/platform/accounts/:id', platformOnly, (req, res) => {
   const qMarks = userIds.map(() => '?').join(',')
 
   // Clean up sessions & reset tokens
-  db.exec(`DELETE FROM sessions WHERE user_id IN (${userIds.join(',')})`)
+  db.exec(`DELETE FROM user_sessions WHERE user_id IN (${userIds.join(',')})`)
   db.exec(`DELETE FROM password_resets WHERE user_id IN (${userIds.join(',')})`)
   db.exec(`DELETE FROM email_verifications WHERE user_id IN (${userIds.join(',')})`)
 
@@ -2037,7 +2141,7 @@ app.delete('/api/users/:id', guard('manage_users'), (req, res) => {
   }
 
   // Clean up sessions, tokens, lead assignments
-  run('DELETE FROM sessions WHERE user_id=?', id)
+  run('DELETE FROM user_sessions WHERE user_id=?', id)
   run('DELETE FROM password_resets WHERE user_id=?', id)
   run('DELETE FROM email_verifications WHERE user_id=?', id)
   run('UPDATE leads SET agent_id=NULL WHERE agent_id=?', id)
@@ -2053,7 +2157,7 @@ app.post('/api/users/:id/deactivate', guard('manage_users'), (req, res) => {
   if (id === req.user.id) throw err(400, 'You cannot deactivate yourself')
   if (!userInAccount(id, req.user)) throw err(404, 'User not found')
   run('UPDATE users SET active=0, available=0 WHERE id=?', id)
-  run('DELETE FROM sessions WHERE user_id=?', id)
+  run('DELETE FROM user_sessions WHERE user_id=?', id)
   const open = all(`SELECT l.id FROM leads l WHERE l.agent_id=? AND ${OPEN}`, id, closedJson())
   const moved = open.filter(l => autoAssign(l.id, { exclude: id, reason: 'Previous agent offboarded.' })).length
   log(req, 'deactivate', 'user', id, { open: open.length, reassigned: moved })
@@ -3742,6 +3846,7 @@ app.get('/sw.js', (_req, res) => res.sendFile(path.join(dist, 'sw.js'), { header
 registerHr({ app, one, all, run, tx, err, log, can, modulesOf, today, now, brandOfId })
 registerAccounting({ app, one, all, run, tx, err, log, can, modulesOf, today, now })
 registerTelephony({ app, crypto, one, all, run, err, can, now, scopedLead })
+registerShares({ app, crypto, one, all, run, now, err, can, coOf, scope, scopedLead, addActivity, overLimit, itemOf: shareItem, shareables, normalizePhone: L.normalizePhone, maskPhone: L.maskPhone })
 social = registerSocial({ app, crypto, one, all, run, now, err, guard, log, notify, can, coOf, projectRow, pricedUnits, fbConf, graph, defaultCompanyId, waNumberOf })
 const wa = registerWhatsapp({ app, crypto, one, all, run, err, log, can, now, addActivity, notify, scope, scopedLead })
 waState = wa.state
