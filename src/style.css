@@ -1442,3 +1442,24 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
   .bell .dropdown { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 76px); width: auto; max-height: 60vh; z-index: 1100; }
   nav { left: 0; right: 0; bottom: 0; transform: none; width: 100%; height: auto; border-radius: 0; border: 0; border-top: 1px solid #e8e2df; background: #fff; box-shadow: 0 -4px 16px rgba(39,25,23,.06); justify-content: space-around; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); }
 }
+
+/* mobile guardrails: nothing wider than the screen */
+@media (max-width: 900px) {
+  body table:not(.no-scroll) { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  body table:not(.no-scroll) td, body table:not(.no-scroll) th { white-space: nowrap; }
+  body img, body video, body canvas, body svg:not(nav svg) { max-width: 100%; }
+  body [style*="width"], body input, body select, body textarea, .modal, dialog { max-width: 100%; }
+  body [style*="minWidth"], body [style*="min-width"] { min-width: 0 !important; }
+  body [style*="minmax(3"], body [style*="minmax(2"] { grid-template-columns: minmax(0, 1fr) !important; }
+  body .card, body .row { min-width: 0; }
+  .project-cards, .form-sec, .grid2 { grid-template-columns: minmax(0, 1fr); }
+  body .row { flex-wrap: wrap; }
+  body h1, body h2, body h3, body p, body td { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 900px) {
+  nav { background: #19191b; border-top-color: #19191b; }
+  nav > a:not(.logo), nav .more-btn { color: #ff8a3d; opacity: .7; }
+  nav > a.active, nav .more-btn.active { background: rgba(255,138,61,.16); color: #ff8a3d; opacity: 1; }
+  nav > a:not(.logo) svg, nav .more-btn svg, nav > a.active svg { color: inherit; }
+}
