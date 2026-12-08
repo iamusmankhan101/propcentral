@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, Meta, useApi, useAction, formData, fmt, go } from './api.js'
 import Dashboard from './Dashboard.jsx'
 import Leads, { Import } from './Leads.jsx'
@@ -390,6 +390,11 @@ const NAV = [
   ['/users', 'Users', 'users', 'manage_users', 'more'], ['/settings', 'Settings', 'settings', null, 'more'], ['/audit', 'Audit', 'audit', 'audit', 'more'],
 ]
 
+// Sidebar sections on desktop; a page goes in the first section whose pattern matches its path
+const NAV_SECTIONS = [['Workspace', null], ['Sales & marketing', /^\/(collections|commissions|reports|campaigns|social|whatsapp|import)(\/|$)/], ['Back office', /^\/(hr|accounting|users|audit)(\/|$)/]]
+const sectionOf = href => NAV_SECTIONS.find(([, re]) => re?.test(href))?.[0] || 'Workspace'
+const homePathOf = isPlatform => (isPlatform ? '/users' : '/')
+
 // HR & Payroll: shown when the platform switched the module on for the company and the role holds `hr`.
 // Payroll pages need the stricter `payroll` permission, so salaries stay with accounts/admin/owner.
 const HR_NAV = [['/hr', 'HR', 'users', 'hr', 'more'], ['/hr/employees', 'Employees', 'cap', 'hr', 'more'], ['/hr/attendance', 'Attendance', 'calendar', 'hr', 'more'],
@@ -511,6 +516,13 @@ export default function App() {
     : [...NAV, ...(meta.wa?.connected ? [WA_NAV] : []), ...(hrOn ? HR_NAV : []), ...(accOn ? ACC_NAV : [])]
 
   const moreItems = nav.filter(n => (!n[3] || meta.perms.includes(n[3])) && n[4] === 'more')
+  const navItems = nav.filter(n => !n[3] || meta.perms.includes(n[3]))
+  // the longest matching path is the active one, so /hr/payroll does not also light up /hr
+  const activeHref = navItems.map(n => n[0]).filter(h => (h === homePathOf(isPlatform) ? path === h : path === h || path.startsWith(h + '/') || path.startsWith(h + '?'))).sort((a, b) => b.length - a.length)[0]
+  // desktop lists every page; the phone bar keeps "all" pages and puts the rest behind More
+  const navLink = ([href, label, icon, , group]) => (
+    <a key={href} href={'#' + href} className={[href === activeHref ? 'active' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
+  )
   const page = isPlatform ? <Users />
     : leadId && propertyOn ? <Lead id={leadId} key={leadId} />
     : payrollRunId ? <PayrollRun id={payrollRunId} key={payrollRunId} />
@@ -563,17 +575,21 @@ export default function App() {
       <div className="shell">
         <LogoIntro />
         <nav>
-          <a className="logo" href={'#' + homePath} aria-label="Estate Centric home"><img src={markImg} alt="" /></a>
-          {nav.filter(n => (!n[3] || meta.perms.includes(n[3])) && n[4] !== 'more').map(([href, label, icon, , group]) => (
-            <a key={href} href={'#' + href} className={[(href === homePath ? home : path.startsWith(href)) ? 'active' : '', group === 'wide' ? 'nav-wide' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={20} /><span>{label}</span></a>
-          ))}
+          <a className="logo" href={'#' + homePath} aria-label="Estate Centric home"><img src={markImg} alt="" /><span className="brand"><b>Estate Centric</b><small>Real estate CRM</small></span></a>
+          {NAV_SECTIONS.map(([name]) => {
+            const items = navItems.filter(n => n[0] !== '/settings' && sectionOf(n[0]) === name)
+            return items.length > 0 && <Fragment key={name}><p className="nav-head">{name}</p>{items.map(navLink)}</Fragment>
+          })}
           {moreItems.length > 0 && <MoreMenu items={moreItems} path={path} home={home} />}
           <div className="spacer" />
-          <a className="nav-logout" href="#" onClick={e => { e.preventDefault(); logout() }}><Icon name="logout" size={20} /><span>Log out</span></a>
-          <a className="avatar" href="#/settings?tab=profile" title={`${meta.me.name} · ${meta.me.role.replace('_', ' ')} · Profile & settings`}>{meta.me.name.split(' ').map(w => w[0]).join('').slice(0, 2)}</a>
+          {navItems.filter(n => n[0] === '/settings').map(navLink)}
+          <div className="nav-user">
+            <a className="avatar" href="#/settings?tab=profile" title="Profile & settings">{meta.me.name.split(' ').map(w => w[0]).join('').slice(0, 2)}</a>
+            <a className="who" href="#/settings?tab=profile"><b>{meta.me.name}</b><small>{meta.me.role.replace('_', ' ')}</small></a>
+            <button className="nav-logout" onClick={logout} aria-label="Log out" title="Log out"><Icon name="logout" size={18} /></button>
+          </div>
         </nav>
         <main>
-          <div className={'hero-bg' + (home ? ' tall' : '')} />
           {meta.me.trial_days_left != null && <p className="trial-bar">
             {planName(meta.me.plan)} free trial — {meta.me.trial_days_left > 0
               ? <>{meta.me.trial_days_left} day{meta.me.trial_days_left === 1 ? '' : 's'} left</>

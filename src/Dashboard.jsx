@@ -235,6 +235,8 @@ function TodayCalls({ showAgent }) {
   )
 }
 
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening' }
+
 export default function Dashboard() {
   const m = useMeta()
   const isAgent = m.me.role === 'agent'
@@ -251,14 +253,16 @@ export default function Dashboard() {
   const head = (
     <div className="hero">
       <div className="hero-title">
-        <h1>Overview for</h1>
-        {/* big text on show, a normal-size select on top so its menu stays normal size */}
-        <label className="period">
-          <span>{PERIODS[period][0]}</span>
-          <select value={period} onChange={e => setPeriod(e.target.value)} aria-label="Period">
-            {Object.entries(PERIODS).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-        </label>
+        <h1>Good {greeting()}, {m.me.name.split(' ')[0]}</h1>
+        <p className="muted hero-sub">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · Overview for
+          {/* big text on show, a normal-size select on top so its menu stays normal size */}
+          <label className="period">
+            <span>{PERIODS[period][0]}</span>
+            <select value={period} onChange={e => setPeriod(e.target.value)} aria-label="Period">
+              {Object.entries(PERIODS).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+          </label>
+        </p>
       </div>
       <div className="row between">
         <div className="tabs" role="tablist">
@@ -291,7 +295,7 @@ export default function Dashboard() {
   return (
     <section className="dash">
       {head}
-      <div className="kpis glass">
+      <div className="kpis">
         {strip.map(([label, value, unit, delta], i) => (
           <div key={label} className={'kpi' + (i === strip.length - 1 ? ' wide' : '')}><small>{label}</small><b>{value ?? 0}{unit && <span>{unit}</span>}</b>{delta}</div>
         ))}
