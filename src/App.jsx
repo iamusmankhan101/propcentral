@@ -487,7 +487,7 @@ function MoreMenu({ items, path, home }) {
 
 export default function App() {
   const [route, setRoute] = useState(location.hash.slice(1) || '/')
-  const [pwaSplashPhase, setPwaSplashPhase] = useState(() => isStandalonePwa() ? 'show' : 'done')
+  const [pwaSplashPhase, setPwaSplashPhase] = useState(() => isStandalonePwa() && sessionStorage.pwaSplashSeen !== '1' ? 'show' : 'done')
   const searchInput = useRef()
   const [meta, reloadMeta, metaError] = useApi('/meta')
   const [signedOut, setSignedOut] = useState(false)
@@ -501,6 +501,7 @@ export default function App() {
 
   useEffect(() => {
     if (pwaSplashPhase !== 'show') return undefined
+    sessionStorage.pwaSplashSeen = '1'
     const exitTimer = setTimeout(() => setPwaSplashPhase('exit'), 5200)
     const doneTimer = setTimeout(() => setPwaSplashPhase('done'), 5850)
     return () => { clearTimeout(exitTimer); clearTimeout(doneTimer) }
