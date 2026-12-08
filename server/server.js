@@ -170,7 +170,6 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
   db.exec(HR_SCHEMA) // HR & Payroll module tables (server/hr.js)
   db.exec(ACC_SCHEMA) // Accounting module tables (server/accounting.js)
   db.exec(WA_SCHEMA) // WhatsApp inbox and calling tables (server/whatsapp.js)
-  db.exec(`CREATE TABLE IF NOT EXISTS fb_pages(page_id TEXT PRIMARY KEY, company_id INTEGER NOT NULL, page_name TEXT, page_token TEXT NOT NULL, connected_at TEXT)`) // each company's own Facebook Pages
   db.exec(`CREATE TABLE IF NOT EXISTS form_config(company_id INTEGER PRIMARY KEY, form_key TEXT NOT NULL UNIQUE, updated_at TEXT)`) // per-company website form key
   db.exec(TEL_SCHEMA) // phone-exchange call log (server/telephony.js)
   db.exec(SOCIAL_SCHEMA) // social planner posts (server/social.js)
@@ -982,11 +981,13 @@ app.get('/api/cron/tick', async (req, res) => {
 // ---- public integration endpoints (M2) ----
 // Facebook settings come from Settings › Facebook (stored in the DB); .env values are the fallback
 // ponytail: the app secret and page token sit in the settings table in plain text like the rest of the DB; encrypt them if the DB file ever leaves the server
-const fbConf = () => ({ verify_token: process.env.FB_VERIFY_TOKEN, app_id: process.env.FB_APP_ID, app_secret: process.env.FB_APP_SECRET, page_token: process.env.FB_PAGE_TOKEN, ...S('facebook') })
+// Every company connects its own Meta app + Page. The first (default) company keeps the old 'facebook' key and the .env fallback.
+const fbKey = (co, k = 'facebook') => co == null || co === defaultCompanyId() ? k : `${k}:${co}`
+const fbConf = (co = null) => ({ ...(fbKey(co) === 'facebook' ? { verify_token: process.env.FB_VERIFY_TOKEN, app_secret: process.env.FB_APP_SECRET, page_token: process.env.FB_PAGE_TOKEN } : {}), ...S(fbKey(co)) })
 // Imports run before the 200 (serverless freezes the function once it responds), so record each
 // delivery in the settings row and show it in Settings › Facebook to keep failed imports visible.
-const fbNote = ev => run(`INSERT INTO settings VALUES('fb_log',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
-  JSON.stringify([...(S('fb_log') || []), ev].slice(-20)))
+const fbNote = (co, ev) => run(`INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+  fbKey(co, 'fb_log'), JSON.stringify([...(S(fbKey(co, 'fb_log')) || []), ev].slice(-20)))
 const GRAPH = process.env.FB_GRAPH_URL || 'https://graph.facebook.com/v21.0' // override only to test against a fake Graph API
 async function graph(path, params = {}, method = 'GET') {
   let r
@@ -996,22 +997,25 @@ async function graph(path, params = {}, method = 'GET') {
   if (!r.ok || d.error) throw err(400, `Facebook says: ${d.error?.message || r.statusText}`)
   return d
 }
-app.get('/api/webhooks/facebook', (req, res) => {
-  if (req.query['hub.verify_token'] && req.query['hub.verify_token'] === fbConf().verify_token) return res.send(req.query['hub.challenge'])
+// /api/webhooks/facebook is the default company's; /api/webhooks/facebook/<company id> each other company's (own app secret)
+const fbCo = req => (req.params.co ? +req.params.co : null)
+app.get(['/api/webhooks/facebook', '/api/webhooks/facebook/:co'], (req, res) => {
+  const v = fbConf(fbCo(req)).verify_token
+  if (v && req.query['hub.verify_token'] === v) return res.send(req.query['hub.challenge'])
   res.sendStatus(403)
 })
-app.post('/api/webhooks/facebook', async (req, res) => {
-  const secret = fbConf().app_secret
+app.post(['/api/webhooks/facebook', '/api/webhooks/facebook/:co'], async (req, res) => {
+  const co = fbCo(req), secret = fbConf(co).app_secret
   if (!secret) throw err(503, 'Facebook is not connected (Settings › Facebook)')
   const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex')
-  if (!safeEqual(req.headers['x-hub-signature-256'], sig)) { fbNote({ t: now(), sig: 'rejected' }); return res.sendStatus(401) }
+  if (!safeEqual(req.headers['x-hub-signature-256'], sig)) { fbNote(co, { t: now(), sig: 'rejected' }); return res.sendStatus(401) }
   const ids = []
   for (const e of req.body.entry || []) for (const c of e.changes || [])
-    if (c.field === 'leadgen') ids.push([c.value?.leadgen_id, c.value?.page_id || e.id])
-  await Promise.all(ids.map(([id, pageId]) => importFbLead(id, pageId).then(
-    () => fbNote({ t: now(), id, ok: true }),
+    if (c.field === 'leadgen') ids.push(c.value?.leadgen_id)
+  await Promise.all(ids.map(id => importFbLead(id, co).then(
+    () => fbNote(co, { t: now(), id, ok: true }),
     e => {
-      fbNote({ t: now(), id, ok: false, err: e.message })
+      fbNote(co, { t: now(), id, ok: false, err: e.message })
       if (/plan covers/.test(e.message)) notifyPlanBlock(e.message, 'Facebook lead ' + id)
     })))
   res.sendStatus(200)
@@ -1093,12 +1097,10 @@ const sessionCompany = req => {
 }
 registerSharesPublic({ app, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf: shareItem, waNumberOf })
 
-// A Page a client company connected sends its leads to that company; anything else uses the platform's own Page.
-async function importFbLead(id, pageId) {
-  const own = pageId && one('SELECT company_id, page_token FROM fb_pages WHERE page_id=?', String(pageId))
-  planCap(own ? one('SELECT * FROM users WHERE id=?', own.company_id) : systemAccount(), 'leads')
+async function importFbLead(id, co = null) {
+  planCap(co ? one('SELECT * FROM users WHERE id=?', co) : systemAccount(), 'leads')
   const fields = 'field_data,campaign_id,campaign_name,adset_name,ad_name,form_id,platform,created_time'
-  const d = await graph(id, { fields, access_token: own ? own.page_token : fbConf().page_token })
+  const d = await graph(id, { fields, access_token: fbConf(co).page_token })
   const fd = Object.fromEntries((d.field_data || []).map(f => [f.name, f.values?.[0]]))
   const rawPhone = fd.phone_number || fd.whatsapp_number || null
   const invalidPhone = rawPhone && !L.normalizePhone(rawPhone)
@@ -1110,7 +1112,7 @@ async function importFbLead(id, pageId) {
   createLead({
     ext_id: 'fb:' + id, name: fd.full_name || fd.first_name || 'Facebook lead', phone, email: fd.email, city: fd.city,
     source: d.platform === 'ig' ? 'Instagram' : 'Facebook', campaign: d.campaign_name, campaign_id: d.campaign_id, adset: d.adset_name, ad: d.ad_name, form_id: d.form_id,
-    remarks, ...(own ? { company_id: own.company_id } : {}),
+    remarks, ...(co ? { company_id: co } : {}),
   })
 }
 // Website forms, Zapier, portal email parsers, telephony "new caller" hooks all post here (M2.2-M2.6)
@@ -1463,13 +1465,13 @@ app.get('/api/campaigns', (req, res) => {
   const [w, p] = scope(req.user)
   const rows = all(`SELECT l.campaign, l.form_id, l.source, l.project, l.status, l.created_at FROM leads l
     WHERE l.deleted=0 AND (l.campaign IS NOT NULL OR l.form_id IS NOT NULL) AND ${w}`, ...p)
-  res.json({ rows: L.groupCampaigns(rows, S('closed_statuses')), page_name: S('facebook')?.page_name ?? null })
+  res.json({ rows: L.groupCampaigns(rows, S('closed_statuses')), page_name: fbConf(coOf(req.user)).page_name ?? null })
 })
 
 // Meta campaigns (needs the ads_read user token saved on connect), with CRM lead counts; cached 60s
 let metaCache
 app.get('/api/campaigns/meta', async (req, res) => {
-  const tok = S('facebook')?.user_token
+  const tok = fbConf(coOf(req.user)).user_token
   if (!tok) return res.json({ connected: false, reason: 'Reconnect Facebook and tick the ads_read permission' })
   if (metaCache?.tok !== tok || Date.now() - metaCache.at > 6e4) {
     try {
@@ -3225,71 +3227,18 @@ const mask = s => (s ? '••••' + s.slice(-4) : null)
 // (and the platform owner) may read or change them. Per-company integrations need per-company credentials.
 const ownCompanyIntegration = (req, _res, next) => (req.user.role === 'platform' || coOf(req.user) === defaultCompanyId() ? next()
   : next(err(403, 'This integration is set up by the platform owner for your account')))
-// ---- Client companies: "Connect with Facebook" (the platform's Meta app, Facebook Login) ----
-const fbBase = req => (process.env.SITE_URL || `https://${req.get('host')}`).replace(/\/$/, '')
-const fbState = (uid, ts) => crypto.createHmac('sha256', fbConf().app_secret || 'x').update(`${uid}:${ts}`).digest('hex').slice(0, 32)
-app.get('/api/facebook/pages', adminOnly, (req, res) => {
-  const c = fbConf(), co = coOf(req.user)
-  res.json({
-    can_connect: !!(c.app_id && c.app_secret),
-    pages: all('SELECT page_id, page_name, connected_at FROM fb_pages WHERE company_id=? ORDER BY page_name', co),
-    last_lead: one(`SELECT max(created_at) at, count(*) n FROM leads WHERE ext_id LIKE 'fb:%' AND company_id=?`, co),
-  })
-})
-app.get('/api/facebook/oauth/start', adminOnly, (req, res) => {
-  const c = fbConf()
-  if (!c.app_id || !c.app_secret) throw err(503, 'Facebook is not set up on this CRM yet. Contact support.')
-  const ts = Date.now()
-  res.redirect('https://www.facebook.com/v21.0/dialog/oauth?' + new URLSearchParams({
-    client_id: c.app_id, redirect_uri: fbBase(req) + '/api/facebook/oauth/callback', state: `${ts}.${fbState(req.user.id, ts)}`,
-    scope: 'leads_retrieval,pages_show_list,pages_manage_metadata,pages_read_engagement,pages_manage_ads', response_type: 'code' }))
-})
-app.get('/api/facebook/oauth/callback', adminOnly, async (req, res) => {
-  const back = msg => res.redirect('/#/settings?tab=facebook' + (msg ? '&fb=' + encodeURIComponent(msg) : ''))
-  const c = fbConf(), [ts, sig] = String(req.query.state || '').split('.')
-  if (!sig || !safeEqual(sig, fbState(req.user.id, ts)) || Date.now() - +ts > 15 * 60e3) return back('That Facebook sign-in expired. Try again.')
-  if (!req.query.code) return back('Facebook sign-in was cancelled.')
-  try {
-    const short = (await graph('oauth/access_token', { client_id: c.app_id, client_secret: c.app_secret, redirect_uri: fbBase(req) + '/api/facebook/oauth/callback', code: req.query.code })).access_token
-    const long = (await graph('oauth/access_token', { grant_type: 'fb_exchange_token', client_id: c.app_id, client_secret: c.app_secret, fb_exchange_token: short })).access_token
-    const pages = (await graph('me/accounts', { fields: 'id,name,access_token', access_token: long })).data || []
-    if (!pages.length) return back('No Facebook Page was shared. Connect again and tick your Page.')
-    // the app-level webhook (normally made when the platform connects its own Page); idempotent, so just (re)register it
-    if (!c.connected_at) {
-      if (!c.verify_token) throw err(503, 'Set FB_VERIFY_TOKEN on the server first')
-      await graph(`${c.app_id}/subscriptions`, { object: 'page', callback_url: fbBase(req) + '/api/webhooks/facebook', verify_token: c.verify_token, fields: 'leadgen', include_values: 'true', access_token: `${c.app_id}|${c.app_secret}` }, 'POST')
-    }
-    const co = coOf(req.user), taken = []
-    for (const p of pages) {
-      const other = one('SELECT company_id FROM fb_pages WHERE page_id=?', p.id)
-      if ((other && other.company_id !== co) || p.id === c.page_id) { taken.push(p.name); continue } // a Page sends its leads to one company only
-      await graph(`${p.id}/subscribed_apps`, { subscribed_fields: 'leadgen', access_token: p.access_token }, 'POST')
-      run('INSERT INTO fb_pages(page_id,company_id,page_name,page_token,connected_at) VALUES(?,?,?,?,?) ON CONFLICT(page_id) DO UPDATE SET page_name=excluded.page_name, page_token=excluded.page_token, connected_at=excluded.connected_at',
-        p.id, co, p.name, p.access_token, now())
-    }
-    log(req, 'facebook_connect', 'setting', null, { pages: pages.map(p => p.id) })
-    back(taken.length ? `Connected. Already linked to another account, skipped: ${taken.join(', ')}` : '')
-  } catch (e) { back(e.message) }
-})
-app.post('/api/facebook/pages/:id/disconnect', adminOnly, async (req, res) => {
-  const p = one('SELECT * FROM fb_pages WHERE page_id=? AND company_id=?', req.params.id, coOf(req.user))
-  if (!p) throw err(404, 'Page not found')
-  await graph(`${p.page_id}/subscribed_apps`, { access_token: p.page_token }, 'DELETE').catch(() => {}) // best effort
-  run('DELETE FROM fb_pages WHERE page_id=?', p.page_id)
-  log(req, 'facebook_disconnect', 'setting', null, { page_id: p.page_id })
-  res.json({ ok: true })
-})
-app.get('/api/facebook', adminOnly, ownCompanyIntegration, (_req, res) => {
-  const c = fbConf()
+app.get('/api/facebook', adminOnly, (req, res) => {
+  const co = coOf(req.user), c = fbConf(co)
   res.json({
     page_id: c.page_id ?? null, page_name: c.page_name ?? null, connected_at: c.connected_at ?? null, callback_url: c.callback_url ?? null,
     app_secret: mask(c.app_secret), page_token: mask(c.page_token),
-    last_lead: one(`SELECT max(created_at) at, count(*) n FROM leads WHERE ext_id LIKE 'fb:%'`),
-    recent: (S('fb_log') || []).slice(-8).reverse(),
+    last_lead: one(`SELECT max(created_at) at, count(*) n FROM leads WHERE ext_id LIKE 'fb:%' AND company_id=?`, co),
+    recent: (S(fbKey(co, 'fb_log')) || []).slice(-8).reverse(),
   })
 })
-app.post('/api/facebook/connect', adminOnly, ownCompanyIntegration, async (req, res) => {
-  const b = req.body, secret = String(b.app_secret || '').trim() || fbConf().app_secret, token = String(b.token || '').trim()
+app.post('/api/facebook/connect', adminOnly, async (req, res) => {
+  const co = coOf(req.user), fbKeyCo = fbKey(co)
+  const b = req.body, secret = String(b.app_secret || '').trim() || fbConf(co).app_secret, token = String(b.token || '').trim()
   const base = String(b.public_url || '').trim().replace(/\/+$/, '')
   if (!secret || !token) throw err(400, 'Paste the App secret and an access token')
   if (!/^https:\/\/[^/]+$/.test(base) || /localhost|127\.0\.0\.1/.test(base)) throw err(400, 'Facebook needs the CRM at a public https address (e.g. https://crm.yourcompany.com). It cannot reach localhost.')
@@ -3312,23 +3261,23 @@ app.post('/api/facebook/connect', adminOnly, ownCompanyIntegration, async (req, 
     const me = await graph('me', { fields: 'id,name', access_token: token })
     page = { ...me, access_token: token }
   } else throw err(400, 'Use a user or Page access token from Graph API Explorer')
-  const verify = fbConf().verify_token || crypto.randomBytes(16).toString('hex'), callback = base + '/api/webhooks/facebook'
-  const save = extra => run(`INSERT INTO settings VALUES('facebook',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
-    JSON.stringify({ verify_token: verify, app_secret: secret, page_token: page.access_token, page_id: page.id, page_name: page.name, app_id: appId, callback_url: callback, user_token: userToken ?? fbConf().user_token, ...extra }))
+  const verify = fbConf(co).verify_token || crypto.randomBytes(16).toString('hex'), callback = base + '/api/webhooks/facebook' + (fbKeyCo === 'facebook' ? '' : '/' + co)
+  const save = extra => run(`INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, fbKeyCo,
+    JSON.stringify({ verify_token: verify, app_secret: secret, page_token: page.access_token, page_id: page.id, page_name: page.name, app_id: appId, callback_url: callback, user_token: userToken ?? fbConf(co).user_token, ...extra }))
   save({}) // saved first: Facebook calls our webhook to check the verify token while we subscribe
   try {
     await graph(`${appId}/subscriptions`, { object: 'page', callback_url: callback, verify_token: verify, fields: 'leadgen', include_values: 'true', access_token: appToken }, 'POST')
   } catch (e) { throw err(400, `${e.message} Check that ${base} is online and opens this CRM.`) }
   await graph(`${page.id}/subscribed_apps`, { subscribed_fields: 'leadgen', access_token: page.access_token }, 'POST')
   save({ connected_at: now() })
-  run(`DELETE FROM settings WHERE key='fb_log'`) // fresh delivery history for the new connection
+  run(`DELETE FROM settings WHERE key=?`, fbKey(co, 'fb_log')) // fresh delivery history for the new connection
   log(req, 'facebook_connect', 'setting', null, { page_id: page.id, page_name: page.name, app_id: appId })
   res.json({ ok: true, page_name: page.name })
 })
-app.post('/api/facebook/disconnect', adminOnly, ownCompanyIntegration, async (req, res) => {
-  const c = fbConf()
+app.post('/api/facebook/disconnect', adminOnly, async (req, res) => {
+  const co = coOf(req.user), c = fbConf(co)
   if (c.page_id) await graph(`${c.page_id}/subscribed_apps`, { access_token: c.page_token }, 'DELETE').catch(() => {}) // best effort: token may already be revoked
-  run(`DELETE FROM settings WHERE key='facebook'`)
+  run('DELETE FROM settings WHERE key=?', fbKey(co))
   log(req, 'facebook_disconnect', 'setting', null, { page_id: c.page_id })
   res.json({ ok: true })
 })
@@ -3496,12 +3445,11 @@ const AGENT_METRICS = `
   (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.status='Lost' AND ${IN('l.lost_at')}) lost,
   (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.status NOT IN (SELECT value FROM json_each(@closed))) open_now,
   (SELECT count(*) FROM leads l WHERE l.agent_id=u.id AND l.deleted=0 AND l.next_action_at<@now AND l.status NOT IN (SELECT value FROM json_each(@closed))) overdue_now`
-const REPORT_USERS = `FROM users u WHERE u.id IN (SELECT value FROM json_each(@ids))
-  AND (u.role IN ('agent','team_lead') OR EXISTS(SELECT 1 FROM leads WHERE agent_id=u.id AND deleted=0))`
+const REPORT_USERS = `FROM users u WHERE u.id IN (SELECT value FROM json_each(@ids)) AND u.role!='platform'` // every user the viewer can see
 
 app.get('/api/reports/agents', (req, res) => {
   const { period, start, end, P } = reportRange(req)
-  res.json({ period, start, end: shiftDay(end, -1), rows: all(`SELECT u.id, u.name, u.role, u.active, ${AGENT_METRICS} ${REPORT_USERS} AND u.active=1 ORDER BY sales DESC, calls DESC, u.name`, P) })
+  res.json({ period, start, end: shiftDay(end, -1), rows: all(`SELECT u.id, u.name, u.role, u.active, ${AGENT_METRICS} ${REPORT_USERS} AND u.active=1 ORDER BY sales DESC, calls DESC, new_leads DESC, u.name`, P) })
 })
 // Where leads come from: per source and campaign, leads created in the period and how far they got (to date)
 app.get('/api/reports/sources', (req, res) => {
@@ -3517,7 +3465,7 @@ app.get('/api/reports/sources', (req, res) => {
 app.get('/api/reports/agents/:id', (req, res) => {
   const { period, start, end, P } = reportRange(req), id = +req.params.id
   const agent = one(`SELECT u.id, u.name, u.role, ${AGENT_METRICS} ${REPORT_USERS} AND u.id=@id`, { ...P, id })
-  if (!agent) throw err(404, 'Agent not found or outside your view')
+  if (!agent) throw err(404, 'User not found or outside your view')
   const day = col => `date(${col}, '+5 hours')` // Pakistan calendar day
   const series = (sql, key) => Object.fromEntries(all(sql, { ...P, id }).map(r => [r.d, r[key]]))
   const acts = Object.fromEntries(all(`SELECT ${day('created_at')} d, sum(type='call') calls, sum(type NOT IN ('system','call','offer')) other FROM activities

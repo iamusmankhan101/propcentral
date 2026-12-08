@@ -133,8 +133,8 @@ export default function registerSocial({ app, crypto, one, all, run, now, err, g
     }
     const channels = JSON.parse(p.channels)
     let fbId = null
-    const fb = fbConf()
-    if (channels.includes('facebook') && fb.page_id && fb.page_token && p.company_id === defaultCompanyId()) {
+    const fb = fbConf(p.company_id)
+    if (channels.includes('facebook') && fb.page_id && fb.page_token) {
       const text = withLink(p.caption, req, p.code)
       const d = await graph(`${fb.page_id}/feed`, { message: text, link: linkOf(req, p.code), access_token: fb.page_token }, 'POST')
       fbId = d.id || null

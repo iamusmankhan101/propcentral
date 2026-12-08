@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useApi, useMeta, fmt, pkr } from './api.js'
+import { useApi, fmt, pkr } from './api.js'
 import { toCsv } from '../server/lib.js'
 
 const today = () => new Date().toLocaleDateString('en-CA')
@@ -26,21 +26,19 @@ const COLS = [
   ['commission', 'Commission', pkr], ['lost', 'Lost'], ['open_now', 'Open now', null, true], ['overdue_now', 'Follow-ups overdue', null, true],
 ]
 
-// Daily / weekly / monthly report for every agent the viewer can see (agents see only themselves)
+// Daily / weekly / monthly report per user the viewer can see (agents see only themselves)
 export default function Reports() {
-  const m = useMeta()
-  const propertyOn = (m.me.modules || []).includes('property')
   const [period, setPeriod] = useState('day')
   const [date, setDate] = useState(today())
   const [agentId, setAgentId] = useState(null)
   const qs = `period=${period}&date=${date}`
-  const [d] = useApi(propertyOn ? '/reports/agents?' + qs : null)
+  const [d] = useApi('/reports/agents?' + qs)
   const rows = d?.rows || []
   const total = Object.fromEntries(COLS.filter(c => c[3] !== false).map(([k]) => [k, rows.reduce((s, r) => s + (r[k] || 0), 0)]))
   const csv = () => {
     const a = Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(new Blob([toCsv([['Agent', ...COLS.map(c => c[1])], ...rows.map(r => [r.name, ...COLS.map(([k]) => r[k])])])], { type: 'text/csv' })),
-      download: `agent-report-${period}-${d.start}.csv`,
+      href: URL.createObjectURL(new Blob([toCsv([['User', ...COLS.map(c => c[1])], ...rows.map(r => [r.name, ...COLS.map(([k]) => r[k])])])], { type: 'text/csv' })),
+      download: `user-report-${period}-${d.start}.csv`,
     })
     a.click(); URL.revokeObjectURL(a.href)
   }
@@ -64,7 +62,7 @@ export default function Reports() {
           <h2 className="report-title">{d ? label(period, d.start, d.end) : '…'}</h2>
           <div className="card scroll">
             <table className="report">
-              <thead><tr><th>Agent</th>{COLS.map(c => <th key={c[0]}>{c[1]}</th>)}</tr></thead>
+              <thead><tr><th>User</th>{COLS.map(c => <th key={c[0]}>{c[1]}</th>)}</tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id} className={agentId === r.id ? 'sel' : ''} onClick={() => setAgentId(agentId === r.id ? null : r.id)}>
@@ -72,11 +70,11 @@ export default function Reports() {
                     {COLS.map(([k, , f]) => <td key={k} className={k === 'overdue_now' && r[k] ? 'error' : k === 'sla_breaches' && r[k] ? 'warn' : ''}>{f ? f(r[k], r) : r[k]}</td>)}
                   </tr>
                 ))}
-                {d && !rows.length && <tr><td colSpan={COLS.length + 1} className="muted">No agents to show.</td></tr>}
+                {d && !rows.length && <tr><td colSpan={COLS.length + 1} className="muted">No users to show.</td></tr>}
               </tbody>
               {rows.length > 1 && <tfoot><tr><td><b>Total</b></td>{COLS.map(([k, , f, sum]) => <td key={k}><b>{sum === false ? '' : f && k !== 'contacted' ? f(total[k]) : k === 'contacted' ? `${total[k]} (${pct(total[k], total.new_leads)})` : total[k]}</b></td>)}</tr></tfoot>}
             </table>
-            <small className="muted no-print">Click an agent for their {period === 'day' ? 'activity log' : 'day-by-day breakdown'}. “Open now” and “Follow-ups overdue” are as of right now.</small>
+            <small className="muted no-print">Click a user for their {period === 'day' ? 'activity log' : 'day-by-day breakdown'}. “Open now” and “Follow-ups overdue” are as of right now.</small>
           </div>
           {agentId && <AgentDetail id={agentId} qs={qs} period={period} key={agentId + qs} />}
           <Sources qs={qs} />
