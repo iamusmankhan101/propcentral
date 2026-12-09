@@ -320,7 +320,7 @@ export default function Dashboard() {
                   )) : <p className="muted">Nothing due.</p>}
                 </div>
               ) : (
-                <div className="card">
+                <div className="card agents-card">
                   <div className="row between">
                     <h3>Agents <span className="count">{d.agents.length}</span></h3>
                     {m.can('manage_users') && <a className="button soft" href="#/users"><Icon name="settings" size={14} /> Manage</a>}

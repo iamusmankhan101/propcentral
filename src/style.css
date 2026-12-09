@@ -1596,3 +1596,9 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
   .lead-filters > :not(input) { display: none; }
   .lead-filters { margin-bottom: 4px; }
 }
+/* phone dashboard: full-width cards, hero replaces the Booked tile, Top agents replaces the long agent list and shortcuts */
+@media (max-width: 900px) {
+  .dash .board > div > * { width: 100%; box-sizing: border-box; }
+  .dash .kpis > div.wide, .dash .agents-card, .dash .shortcut, .dash .cta { display: none !important; }
+  .dash .top-agents { order: 0; }
+}
