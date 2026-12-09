@@ -4,6 +4,60 @@ import { SendProperty, openSendProperty } from './Shares.jsx'
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, toIso, pkr, phone, go, CUR } from './api.js'
 import { Select, Status, LeadFields, packCustom } from './Leads.jsx'
+import { ini, ago, budget, Ring } from './Mobile.jsx'
+import Icon from './Icon.jsx'
+
+const jump = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+// phone header: who, next step, what they want, where they are in the funnel, latest activity
+function MLeadTop({ lead, activities }) {
+  const m = useMeta()
+  const [all, setAll] = useState(false)
+  const stages = m.settings.statuses.filter(st => !['Lost', 'Junk', 'Not Reachable'].includes(st))
+  const at = stages.indexOf(lead.status)
+  const since = activities.find(a => a.type === 'system' && a.notes?.includes(lead.status))?.created_at || lead.created_at
+  const next = activities.find(a => a.next_action_at)
+  const tags = [lead.campaign, lead.project, ...(lead.tags || '').split(',')].map(x => x?.trim()).filter(Boolean).slice(0, 3)
+  const acts = activities.filter(a => a.type !== 'system' || a.notes).slice(0, all ? 30 : 4)
+  const grid = [['Budget', budget(lead)], ['Type', lead.property_type], ['Areas', lead.locations || lead.project || lead.city], ['Payment', lead.payment_pref], ['Interest', lead.interest]].filter(([, v]) => v)
+  return (
+    <div className="m-only mpage">
+      <div className="mtop"><a className="mcirc" href="#/leads" aria-label="Back to leads"><Icon name="back" size={20} /></a><b>Lead</b>
+        <button className="mcirc" onClick={openSendProperty} aria-label="Send property"><Icon name="send" size={18} /></button></div>
+      <div className="mcard mlead-head">
+        <div className="row">
+          <span className="mav xl solid">{ini(lead.name)}</span>
+          <div className="grow"><h2>{lead.name}</h2><small className="muted">{(lead.lead_type || 'Lead').replace(/^./, c => c.toUpperCase())} · via {lead.source}</small>
+            <div className="tags"><Status s={lead.status} />{tags.map(t => <span key={t} className="pill">{t}</span>)}</div></div>
+          <Ring value={lead.score || 0} label="score" />
+        </div>
+        <div className="mfoot"><span className="mav xs">{ini(lead.agent_name)}</span>{lead.agent_name ? <span>Assigned to <b>{lead.agent_name}</b> · last contact {lead.last_activity_at ? ago(lead.last_activity_at) + ' ago' : 'never'}</span> : <span className="warn">Unassigned</span>}</div>
+      </div>
+      <div className="mcard mnext">
+        <span className="micon solid"><Icon name="calendar" size={20} /></span>
+        <div className="grow"><small className="muted">Next step</small><b>{lead.next_action_at ? next?.next_action || 'Follow up' : 'No follow-up set'}</b>{lead.next_action_at && <small className={lead.next_action_at < new Date().toISOString() ? 'error' : 'muted'}>{fmt(lead.next_action_at)}</small>}</div>
+        <button className="mlink" onClick={() => jump('log-activity')}>{lead.next_action_at ? 'Change' : 'Set'}</button>
+      </div>
+      <div className="mcard">
+        <div className="row between mh3"><h3>Requirement</h3><button className="mlink" onClick={() => jump('lead-details')}>Edit</button></div>
+        {grid.length ? <div className="mgrid">{grid.map(([k, v]) => <div key={k}><small className="muted">{k}</small><b>{v}</b></div>)}</div> : <p className="muted">Not captured yet.</p>}
+      </div>
+      {at >= 0 && <div className="mcard">
+        <div className="row between mh3"><h3>Stage</h3><small className="muted">{ago(since)} in {lead.status}</small></div>
+        <ol className="mstep">{stages.map((st, i) => <li key={st} className={i < at ? 'done' : i === at ? 'now' : ''}><i>{i < at ? '✓' : ''}</i><span>{st}</span></li>)}</ol>
+      </div>}
+      <div className="mcard">
+        <div className="row between mh3"><h3>Activity</h3><button className="mlink" onClick={() => jump('log-activity')}>Log activity</button></div>
+        <ul className="macts">{acts.map(a => (
+          <li key={a.id}><b>{a.type === 'system' ? a.notes : [a.type.replace('_', ' '), a.outcome].filter(Boolean).join(' · ') + (a.notes ? ': ' + a.notes : '')}</b>
+            <small className="muted">{fmt(a.created_at)} · {a.user_name || 'System'}</small></li>
+        ))}</ul>
+        {!acts.length && <p className="muted">No activity yet.</p>}
+        {activities.length > 4 && <button className="mlink" onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all'}</button>}
+      </div>
+    </div>
+  )
+}
 
 function CopyButton({ text, label = 'Copy' }) {
   const [copied, setCopied] = useState(false)
@@ -30,12 +84,13 @@ export default function Lead({ id }) {
 
   return (
     <section>
-      <div className="back-nav">
+      <MLeadTop lead={lead} activities={activities} />
+      <div className="back-nav d-only">
         <a className="button soft back-btn" href="#/leads">
           ← Back to leads
         </a>
       </div>
-      <div className="row between lead-header">
+      <div className="row between lead-header d-only">
         <div>
           <h2>{lead.name} <Status s={lead.status} /></h2>
           <p className="muted">
@@ -52,25 +107,19 @@ export default function Lead({ id }) {
         </div>
       </div>
 
-      {!['Lost', 'Junk'].includes(lead.status) && <ol className="stepper card">
-        {m.settings.statuses.filter(st => !['Lost', 'Junk', 'Not Reachable'].includes(st)).map((st, i, arr) => {
-          const at = arr.indexOf(lead.status)
-          return <li key={st} className={i < at ? 'done' : i === at ? 'now' : ''}><i>{i < at ? '✓' : i + 1}</i><span>{st}</span></li>
-        })}
-      </ol>}
       {!masked && <div className="call-bar m-only">
-        <a className="button" href={'tel:+' + lead.phone}>☎ Call {lead.name.split(' ')[0]}</a>
-        <a className="sq wa" href={'https://wa.me/' + lead.phone} target="_blank" rel="noreferrer" aria-label="WhatsApp">WA</a>
-        {lead.email && <a className="sq" href={'mailto:' + lead.email} aria-label="Email">@</a>}
+        <a className="button" href={'tel:+' + lead.phone}><Icon name="phone" size={18} /> Call {lead.name.split(' ')[0]}</a>
+        <a className="msq big" href={'https://wa.me/' + lead.phone} target="_blank" rel="noreferrer" aria-label="WhatsApp"><Icon name="ask" size={20} /></a>
+        {lead.email && <a className="msq big" href={'mailto:' + lead.email} aria-label="Email"><Icon name="mail" size={20} /></a>}
       </div>}
 
       {lead.pending_status && <Pending lead={lead} reload={reload} />}
 
       <div className="cols">
         <div>
-          <LogActivity lead={lead} closed={closed} reload={reload} />
-          <h3>Timeline</h3>
-          <ul className="timeline card">
+          <div id="log-activity"><LogActivity lead={lead} closed={closed} reload={reload} /></div>
+          <h3 className="d-only">Timeline</h3>
+          <ul className="timeline card d-only">
             {activities.map(a => (
               <li key={a.id} className={a.type === 'system' ? 'sys' : ''}>
                 <div>{a.type !== 'system' && <b>{a.type.replace('_', ' ')}{a.amount && ` · ${CUR} ${pkr(a.amount)}`}</b>}{a.outcome && ` · ${a.outcome}`} <small className="muted">{a.user_name || 'System'} · {fmt(a.created_at)}</small></div>
@@ -107,7 +156,7 @@ export default function Lead({ id }) {
               {other_leads.map(o => <p key={o.id}><a href={'#/leads/' + o.id}>#{o.id}</a> {o.lead_type} · {o.project || '—'} · <Status s={o.status} /></p>)}
             </div>
           )}
-          <Details lead={lead} reload={reload} />
+          <div id="lead-details"><Details lead={lead} reload={reload} /></div>
           {m.can('delete') && <DeleteLead lead={lead} />}
         </div>
       </div>

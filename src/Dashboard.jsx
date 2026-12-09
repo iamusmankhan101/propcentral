@@ -3,6 +3,7 @@ import { useApi, useMeta, fmt, formData, go } from './api.js'
 import { Select, Status } from './Leads.jsx'
 import { ViewingNow } from './Shares.jsx'
 import Icon from './Icon.jsx'
+import { MHome } from './Mobile.jsx'
 
 const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—')
 const initials = n => n.split(' ').map(w => w[0]).join('').slice(0, 2)
@@ -280,7 +281,8 @@ export default function Dashboard() {
     </div>
   )
 
-  if (!d) return <section className={'dash loading'}>{head}</section>
+  const phone = propertyOn && <MHome d={d} period={period} setPeriod={setPeriod} />
+  if (!d) return <section className={'dash loading'}>{phone}<div className={propertyOn ? 'd-only' : ''}>{head}</div></section>
 
   const k = d.kpi, p = d.prev
   const sla = k.leads ? k.within_sla / k.leads : null, prevSla = p.leads ? p.within_sla / p.leads : null
@@ -294,8 +296,9 @@ export default function Dashboard() {
 
   return (
     <section className="dash">
+      {phone}
+      <div className="d-only">
       {head}
-      <Hero k={k} p={p} daily={d.daily} />
       <div className="kpis">
         {strip.map(([label, value, unit, delta], i) => (
           <div key={label} className={'kpi' + (i === strip.length - 1 ? ' wide' : '')}><small>{label}</small><b>{value ?? 0}{unit && <span>{unit}</span>}</b>{delta}</div>
@@ -320,7 +323,7 @@ export default function Dashboard() {
                   )) : <p className="muted">Nothing due.</p>}
                 </div>
               ) : (
-                <div className="card agents-card">
+                <div className="card">
                   <div className="row between">
                     <h3>Agents <span className="count">{d.agents.length}</span></h3>
                     {m.can('manage_users') && <a className="button soft" href="#/users"><Icon name="settings" size={14} /> Manage</a>}
@@ -372,17 +375,7 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div>
-              {!isAgent && d.agents.length > 0 && <div className="card top-agents">
-                <h3>Top agents</h3>
-                {[...d.agents].sort((a, b) => b.booked - a.booked || b.leads - a.leads).slice(0, 5).map((a, i, arr) => (
-                  <div key={a.id} className="ta"><span className="rank">{i + 1}</span><span className="tile-av">{initials(a.name)}</span>
-                    <div><b>{a.name}</b><i style={{ width: (100 * (a.booked || a.leads)) / Math.max(1, ...arr.map(x => x.booked || x.leads)) + '%' }} /></div>
-                    <small><b>{a.booked}</b> booked</small></div>
-                ))}
-              </div>}
-              <Shortcuts />
-            </div>
+            <div><Shortcuts /></div>
           </div>
           <Trend daily={d.daily} from={d.from} to={d.to} />
         </>
@@ -424,24 +417,8 @@ export default function Dashboard() {
         </div>
       )}
 
+      </div>
     </section>
   )
 }
 
-// dark headline card: bookings this period, change vs last period, conversion ring and daily leads bars
-function Hero({ k, p, daily }) {
-  const conv = k.leads ? Math.round((100 * (k.booked || 0)) / k.leads) : 0
-  const diff = (k.booked || 0) - (p.booked || 0)
-  const days = daily.slice(-7), max = Math.max(1, ...days.map(x => x.leads))
-  return (
-    <div className="dash-hero">
-      <div className="dh-top">
-        <div><small>Booked this period</small><b>{k.booked || 0}</b>
-          <span className={'dh-delta' + (diff < 0 ? ' down' : '')}>{diff >= 0 ? '↑' : '↓'} {Math.abs(diff)} vs last period</span></div>
-        <div className="ring" style={{ '--p': conv }}><span>{conv}%<small>convert</small></span></div>
-      </div>
-      <div className="dh-meta"><span><small>Leads</small><b>{k.leads || 0}</b></span><span><small>Contacted</small><b>{k.contacted || 0}</b></span><span><small>Overdue</small><b>{k.overdue || 0}</b></span></div>
-      <div className="dh-bars">{days.map(x => <i key={x.d} style={{ height: 8 + (40 * x.leads) / max + 'px' }} title={`${x.d}: ${x.leads}`} />)}</div>
-    </div>
-  )
-}

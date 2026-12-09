@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone, toIso, CUR } from './api.js'
 import { parseCsv, parseLeadText } from '../server/lib.js'
+import { MLeadCard, MPipeline } from './Mobile.jsx'
+import Icon from './Icon.jsx'
 import * as XLSX from 'xlsx'
 
 export const When = ({ d, className }) => {
@@ -23,7 +25,10 @@ export default function Leads({ query, pipeline }) {
   const params = new URLSearchParams(query)
   const [f, setF] = useState({ filter: params.get('filter') || '', q: params.get('q') || '', status: params.get('status') || '', project: '', source: '', agent_id: '', page: 0 })
   const [view, setView] = useState(() => { try { return params.get('view') || localStorage.leadsView || 'board' } catch { return 'board' } })
-  const board = pipeline || view === 'board'
+  const narrow = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 900px)').matches // phone: list first
+  const [mview, setMview] = useState('list')
+  const [showF, setShowF] = useState(false)
+  const board = pipeline || (!narrow && view === 'board')
   const pick = v => { setView(v); try { localStorage.leadsView = v } catch { /* private mode */ } }
   const qs = new URLSearchParams(Object.entries(board ? { ...f, status: '', page: '', size: 500 } : f).filter(([, v]) => v !== '')).toString()
   const [data, reload] = useApi('/leads?' + qs)
@@ -33,13 +38,44 @@ export default function Leads({ query, pipeline }) {
   const hasFilters = !!(f.q || f.filter || (!board && f.status) || f.source || f.project || f.agent_id)
   const clearFilters = () => setF({ filter: '', q: '', status: '', project: '', source: '', agent_id: '', page: 0 })
 
+  const label = FILTERS.find(x => x[0] === f.filter)?.[1] || 'All'
   return (
     <section>
+      <div className="m-only mpage">
+        <div className="mhead">
+          <div><h1>{pipeline ? 'Pipeline' : 'Leads'}</h1><small>{data ? `${data.total} ${pipeline ? 'leads · ' + (m.me.role === 'agent' ? 'mine' : 'team') : label === 'All' ? 'leads · newest first' : label.toLowerCase()}` : 'Loading…'}</small></div>
+          {pipeline
+            ? <div className="mtoggle"><button className={mview === 'list' ? 'on' : ''} onClick={() => setMview('list')} aria-label="List"><Icon name="list" size={18} /></button><button className={mview === 'board' ? 'on' : ''} onClick={() => setMview('board')} aria-label="Board"><Icon name="columns" size={18} /></button></div>
+            : <button className="mround" onClick={() => setAdding(!adding)} aria-label="New lead"><Icon name="plus" size={22} /></button>}
+        </div>
+        <div className="msearch">
+          <label><Icon name="search" size={18} /><input placeholder="Name, phone or project" value={f.q} onChange={set('q')} /></label>
+          <button className={'msq big' + (showF ? ' on' : '')} onClick={() => setShowF(!showF)} aria-label="Filters"><Icon name="settings" size={18} /></button>
+        </div>
+        {showF && <div className="mcard mfilters">
+          {!board && <Select value={f.status} onChange={set('status')} options={m.settings.statuses} blank="Any status" />}
+          <Select value={f.source} onChange={set('source')} options={m.settings.sources} blank="Any source" />
+          {m.settings.projects.length > 0 && <Select value={f.project} onChange={set('project')} options={m.settings.projects} blank="Any project" />}
+          {m.me.role !== 'agent' && <Select value={f.agent_id} onChange={set('agent_id')} options={agents} blank="Any agent" />}
+          {hasFilters && <button type="button" className="ghost" onClick={clearFilters}>Reset filters</button>}
+        </div>}
+        {adding && narrow && <NewLead onDone={() => { setAdding(false); reload() }} />}
+        {pipeline ? (mview === 'list' ? <MPipeline data={data} /> : <Board data={data} reload={reload} />) : <>
+          <div className="chips">{FILTERS.map(([k, l]) => <button key={k} className={f.filter === k ? 'on' : ''} onClick={() => setF({ ...f, filter: k, page: 0 })}>{l}{f.filter === k && data ? ' ' + data.total : ''}</button>)}</div>
+          <div className="row between mgroup"><b>{f.filter ? label : 'Newest first'}</b><span className="muted">{data?.rows.length || 0} shown</span></div>
+          <div className="mlist">{data?.rows.map(l => <MLeadCard key={l.id} l={l} />)}</div>
+          {data?.rows.length === 0 && <p className="muted">No leads match.</p>}
+          {!board && data?.total > 50 && <div className="row between mgroup">
+            <button className="ghost" disabled={!f.page} onClick={() => setF({ ...f, page: f.page - 1 })}>← Prev</button>
+            <span className="muted">Page {f.page + 1} of {Math.ceil(data.total / 50)}</span>
+            <button className="ghost" disabled={(f.page + 1) * 50 >= data.total} onClick={() => setF({ ...f, page: f.page + 1 })}>Next →</button>
+          </div>}
+        </>}
+      </div>
+      <div className="d-only">
       <div className="row between">
-        <div><h2 className="d-only">{pipeline ? 'Pipeline' : 'All leads'} {data && <span className="count">{data.total}</span>}</h2>
-          {data && <small className="muted m-only">{data.total} {pipeline ? 'leads in stages' : 'active · newest first'}</small>}</div>
-        <a className="m-only round-add" href="#/leads?new=1" aria-label="New lead">+</a>
-        <div className="row d-only">
+        <h2>{pipeline ? 'Pipeline' : 'All leads'} {data && <span className="count">{data.total}</span>}</h2>
+        <div className="row">
           {!pipeline && <div className="seg small">{[['board', 'Board'], ['table', 'Table']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}</div>}
           {m.can('import') && <button className="ghost" onClick={() => go('/import')}>Import leads</button>}
           {m.can('export') && <><button className="ghost" onClick={() => download('/leads/export?' + qs, 'leads.csv')}>Export CSV</button><button className="ghost" onClick={() => downloadBlob('/leads/export.xlsx?' + qs, 'leads.xlsx')}>Export XLSX</button></>}
@@ -48,8 +84,8 @@ export default function Leads({ query, pipeline }) {
         </div>
       </div>
       {(m.can('export') || m.can('request_export')) && <ExportRequests />}
-      {adding && <NewLead onDone={() => { setAdding(false); reload() }} />}
-      <div className="filters lead-filters">
+      {adding && !narrow && <NewLead onDone={() => { setAdding(false); reload() }} />}
+      <div className="filters">
         <input placeholder="Search name, phone, email, project…" value={f.q} onChange={set('q')} />
         <Select value={f.filter} onChange={set('filter')} options={FILTERS} blank={null} />
         {!board && <Select value={f.status} onChange={set('status')} options={m.settings.statuses} blank="Any status" />}
@@ -58,11 +94,8 @@ export default function Leads({ query, pipeline }) {
         {m.me.role !== 'agent' && <Select value={f.agent_id} onChange={set('agent_id')} options={agents} blank="Any agent" />}
         {hasFilters && <button type="button" className="ghost" onClick={clearFilters} title="Clear all filters">✕ Reset filters</button>}
       </div>
-      <div className="chips m-only">{FILTERS.map(([k, l]) => <button key={k} className={f.filter === k ? 'on' : ''} onClick={() => setF({ ...f, filter: k, page: 0 })}>{l}</button>)}</div>
-      {board && pipeline && <StageBar data={data} />}
       {board ? <Board data={data} reload={reload} /> : <>
-      <div className="lead-cards m-only">{data?.rows.map(l => <LeadCard key={l.id} l={l} />)}{data?.rows.length === 0 && <p className="muted">No leads match.</p>}</div>
-      <div className="card scroll d-only">
+      <div className="card scroll">
         <table>
           <thead><tr><th>Name</th><th>Phone</th><th>Source</th><th>Project</th><th>Status</th><th>Score</th><th>Owner / assign</th><th>Next follow-up</th><th>Created</th></tr></thead>
           <tbody>
@@ -91,48 +124,8 @@ export default function Leads({ query, pipeline }) {
         </div>
       )}
       </>}
+      </div>
     </section>
-  )
-}
-
-const ago = d => { const m = (Date.now() - new Date(d)) / 6e4; return m < 60 ? Math.max(1, m | 0) + 'm' : m < 1440 ? (m / 60 | 0) + 'h' : (m / 1440 | 0) + 'd' }
-
-// phone card: who, what they want, and when the next reply is due
-function LeadCard({ l }) {
-  const due = l.next_action_at, late = due && due < new Date().toISOString()
-  const tel = (l.phone || '').replace(/[^\d+]/g, '')
-  return (
-    <div className="lead-card link" role="link" tabIndex="0" onClick={() => go('/leads/' + l.id)} onKeyDown={e => e.key === 'Enter' && go('/leads/' + l.id)}>
-      <div className="lc-top">
-        <span className="avatar sm">{l.name.split(' ').map(w => w[0]).join('').slice(0, 2)}</span>
-        <div><b>{l.name}</b><small className="muted">{[l.project, l.city].filter(Boolean).join(' · ') || 'No project yet'}</small></div>
-        <Status s={l.status} />
-      </div>
-      <small className="muted">{l.source} · {ago(l.created_at)} ago · {l.agent_name || <span className="warn">Unassigned</span>}</small>
-      <div className="lc-foot">
-        {due ? <span className={'sla' + (late ? ' late' : '')}>{late ? 'Overdue ' + ago(due) : 'Due ' + fmt(due)}</span>
-          : <span className="sla score"><i style={{ "--w": Math.min(100, l.score || 0) + "%" }} /> {l.score ?? 0}</span>}
-        {tel && <span className="lc-act" onClick={e => e.stopPropagation()}>
-          <a className="sq wa" href={'https://wa.me/' + tel.replace('+', '')} target="_blank" rel="noreferrer" aria-label="WhatsApp">WA</a>
-          <a className="sq" href={'tel:' + tel} aria-label="Call">☎</a>
-        </span>}
-      </div>
-    </div>
-  )
-}
-
-// pipeline summary: one stacked bar of leads per stage
-function StageBar({ data }) {
-  const m = useMeta()
-  if (!data?.rows.length) return null
-  const counts = m.settings.statuses.map(st => [st, data.rows.filter(l => l.status === st).length]).filter(([, n]) => n)
-  return (
-    <div className="card stage-bar">
-      <small className="muted">Open pipeline</small>
-      <b className="big-num">{data.rows.filter(l => !['Booked', 'Lost', 'Junk'].includes(l.status)).length} <small className="muted">open · {counts.find(c => c[0] === 'Booked')?.[1] || 0} booked</small></b>
-      <div className="stack">{counts.map(([st, n]) => <i key={st} className={'s-' + st.toLowerCase().replace(/\s/g, '-')} style={{ flex: n }} title={`${st}: ${n}`} />)}</div>
-      <div className="chips">{counts.map(([st, n]) => <span key={st}><Status s={st} /> {n}</span>)}</div>
-    </div>
   )
 }
 

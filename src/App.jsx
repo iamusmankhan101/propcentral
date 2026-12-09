@@ -412,7 +412,7 @@ function MobileAccount({ me, onLogout }) {
     <div className="mobile-head">
       <div className="head-id">
         <a className="app-mark" href="#/" aria-label="Estate Centric home"><img src={markImg} alt="" /></a>
-        <div className="greet"><small>Good {part}</small><b>{me.name.split(' ')[0]}</b></div>
+        <div className="greet"><small>{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })}</small><b>Good {part}, {me.name.split(' ')[0]}</b></div>
       </div>
       <div className="acct" ref={box}>
         <button className="avatar" onClick={() => setOpen(!open)} aria-label="Account menu" aria-expanded={open}>{initials}</button>
@@ -471,13 +471,13 @@ function MoreMenu({ items, path, home }) {
   }, [open])
   return (
     <div className="more" ref={box}>
-      <button className={'more-btn' + (items.some(isActive) ? ' active' : '')} aria-label="Other pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="more" size={20} /><span>Others</span>
+      <button className={'more-btn' + (items.some(it => isActive(it) && !(it[0] === '/listings' && matchMedia('(max-width: 900px)').matches)) ? ' active' : '')} aria-label="Other pages" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="more" size={20} /><span data-m="More">Others</span>
       </button>
       {open && (
         <div className="more-menu" role="menu">
           {items.map(([href, label, icon, , group]) => (
-            <a key={href} href={'#' + href} role="menuitem" className={[isActive([href]) ? 'active' : '', group === 'wide' ? 'm-only' : ''].join(' ')} onClick={() => setOpen(false)}>
+            <a key={href} href={'#' + href} role="menuitem" className={[isActive([href]) ? 'active' : '', group === 'wide' ? 'm-only' : '', href === '/listings' ? 'd-only' : ''].join(' ')} onClick={() => setOpen(false)}>
               <Icon name={icon} size={18} /><span>{label}</span>
             </a>
           ))}
@@ -601,7 +601,7 @@ export default function App() {
   const activeHref = navItems.map(n => n[0]).filter(h => (h === homePathOf(isPlatform) ? path === h : path === h || path.startsWith(h + '/') || path.startsWith(h + '?'))).sort((a, b) => b.length - a.length)[0]
   // desktop lists every page; the phone bar keeps "all" pages and puts the rest behind More
   const navLink = ([href, label, icon, , group]) => (
-    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'all' ? 'nav-mobile-primary' : '', group === 'phone' ? 'nav-mobile-primary m-only' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
+    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'all' ? 'nav-mobile-primary' : '', group === 'phone' ? 'nav-mobile-primary m-only' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span data-m={href === '/' ? 'Home' : label}>{label}</span></a>
   )
   const page = isPlatform ? <Users />
     : leadId && propertyOn ? <Lead id={leadId} key={leadId} />
@@ -655,7 +655,7 @@ export default function App() {
 
   return (
     <Meta.Provider value={{ ...meta, can: p => meta.perms.includes(p), reloadMeta }}>
-      <div className={'shell' + (isStandalonePwa() ? ' pwa-content-reveal' : '')}>
+      <div className={'shell' + (isStandalonePwa() ? ' pwa-content-reveal' : '') + (leadId ? ' detail' : '')}>
         <LogoIntro />
         <nav>
           <a className="logo" href={'#' + homePath} aria-label="Estate Centric home"><img src={markImg} alt="" /><span className="brand"><b>Estate Centric</b><small>Real estate CRM</small></span></a>
@@ -679,7 +679,7 @@ export default function App() {
               : <>ended</>}
             <a href={waLink(SUPPORT_WHATSAPP, `I'd like to activate my ${planName(meta.me.plan)} plan on Estate Centric`)} target="_blank" rel="noreferrer">Activate</a>
           </p>}
-          <div className={'page-head' + (home ? ' home' : '')}>
+          <div className={'page-head' + (home ? ' home' : '') + (['/leads', '/pipeline', '/listings'].includes(path) || leadId ? ' own-head' : '')}>
             <div className="topbar">
               <MobileAccount me={meta.me} onLogout={logout} />
               {!isPlatform && <form className="glass search" onSubmit={search}>

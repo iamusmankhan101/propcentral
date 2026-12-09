@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, shrinkImage, readFile, CUR } from './api.js'
 import { Select } from './Leads.jsx'
+import Icon from './Icon.jsx'
 
 const UOMS = ['marla', 'kanal', 'sqft', 'sqyd']
 const file = token => '/api/files/' + token
@@ -14,13 +15,59 @@ export default function Listings() {
   const [sel, setSel] = useState(null)
   const [adding, setAdding] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.value })
+  const [mp, setMp] = useState('Sale')
+  const [showF, setShowF] = useState(false)
+  const narrow = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 900px)').matches
+  const shown = rows?.filter(l => l.purpose === mp) || []
+  const days = l => Math.max(0, Math.round((Date.now() - Date.parse(l.created_at || Date.now())) / 864e5))
+  const avgDays = shown.length ? Math.round(shown.reduce((s, l) => s + days(l), 0) / shown.length) : 0
+  const avail = rows?.filter(l => l.status === 'Available').length || 0
   return (
     <section>
+      {narrow && sel && <MListing id={sel} onClose={() => setSel(null)} onChange={reload} />}
+      <div className="m-only mpage">
+        <div className="mhead">
+          <div><h1>Listings</h1><small>{rows ? `${avail} available · ${rows.length} shown` : 'Loading…'}</small></div>
+          <div className="row"><a className="mround light" href="#/properties" aria-label="Map"><Icon name="map" size={20} /></a>
+            <button className="mround" onClick={() => setAdding(!adding)} aria-label="New listing"><Icon name="plus" size={22} /></button></div>
+        </div>
+        {adding && narrow && <NewListing onDone={id => { setAdding(false); reload(); setSel(id) }} />}
+        <div className="msearch">
+          <label><Icon name="search" size={18} /><input placeholder="Area, title or owner" value={f.q} onChange={set('q')} /></label>
+          <button className={'msq big' + (showF ? ' on' : '')} onClick={() => setShowF(!showF)} aria-label="Filters"><Icon name="settings" size={18} /></button>
+        </div>
+        {showF && <div className="mcard mfilters">
+          <Select value={f.status} onChange={set('status')} options={m.settings.listing_statuses} blank="Any status" />
+          <Select value={f.type} onChange={set('type')} options={m.settings.property_types} blank="Any type" />
+          <input type="number" min="0" placeholder="Max price" value={f.max} onChange={set('max')} />
+        </div>}
+        <div className="mseg two">{[['Sale', 'For sale'], ['Rent', 'For rent']].map(([k, l]) => <button key={k} className={mp === k ? 'on' : ''} onClick={() => setMp(k)}>{l} · {rows?.filter(x => x.purpose === k).length ?? 0}</button>)}</div>
+        <div className="mcard mstats">
+          <div><b>{avgDays}d</b><small>Avg days listed</small></div>
+          <div><b>{shown.filter(l => l.status === 'Available').length}</b><small>Available</small></div>
+          <div><b>{shown.length ? pkr(Math.round(shown.reduce((s, l) => s + l.price, 0) / shown.length)) : '—'}</b><small>Avg price</small></div>
+        </div>
+        {shown.map(l => (
+          <button key={l.id} className="mcard mlisting" onClick={() => setSel(l.id)}>
+            <div className="ph">{l.cover ? <img src={file(l.cover)} alt="" loading="lazy" /> : <span>No photo yet</span>}
+              <span className={'pill ' + (l.status === 'Available' ? 'good' : 'warnp')}>{l.status}</span><span className="pill dark">#{l.id}</span></div>
+            <div className="body">
+              <div className="row between"><b className="price">{CUR} {Number(l.price).toLocaleString('en')}{l.purpose === 'Rent' && <small> /month</small>}</b>
+                {l.size > 0 && <small className="muted">{CUR} {pkr(Math.round(l.price / l.size))}/{l.uom}</small>}</div>
+              <span>{[l.bedrooms ? `${l.bedrooms} bed ${l.property_type}` : l.property_type, l.title, [l.area, l.city].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</span>
+              <div className="specs">{l.bedrooms > 0 && <span><Icon name="bed" size={16} /> {l.bedrooms}</span>}{l.size > 0 && <span><Icon name="size" size={16} /> {+l.size} {l.uom}</span>}</div>
+              <div className="specs foot"><span><Icon name="clock" size={15} /> {days(l)} days</span>{l.agent_name && <span><Icon name="users" size={15} /> {l.agent_name}</span>}</div>
+            </div>
+          </button>
+        ))}
+        {rows && !shown.length && <p className="muted">No {mp === 'Sale' ? 'sale' : 'rental'} listings match.</p>}
+      </div>
+      <div className="d-only">
       <div className="row between">
         <h2>Listings {rows && <span className="count">{rows.length}</span>}</h2>
         <button className={adding ? 'ghost' : ''} onClick={() => setAdding(!adding)}>{adding ? 'Close form' : '+ New listing'}</button>
       </div>
-      {adding && <NewListing onDone={id => { setAdding(false); reload(); setSel(id) }} />}
+      {adding && !narrow && <NewListing onDone={id => { setAdding(false); reload(); setSel(id) }} />}
       <div className="filters">
         <input placeholder="Search title, area, owner" value={f.q} onChange={set('q')} />
         <Select value={f.purpose} onChange={set('purpose')} options={['Sale', 'Rent']} blank="Sale or rent" />
@@ -40,7 +87,8 @@ export default function Listings() {
           ))}
           {rows?.length === 0 && <div className="card muted" style={{ gridColumn: "1 / -1" }}>No listings match. Add resale or rental properties from outside owners with “New listing”.</div>}
         </div>
-        <div className="inv-panel">{sel ? <ListingPanel id={sel} key={sel} onChange={reload} /> : <div className="card muted">Select a listing to see details, photos and the owner.</div>}</div>
+        <div className="inv-panel">{sel && !narrow ? <ListingPanel id={sel} key={sel} onChange={reload} /> : <div className="card muted">Select a listing to see details, photos and the owner.</div>}</div>
+      </div>
       </div>
     </section>
   )
@@ -80,6 +128,42 @@ function NewListing({ onDone }) {
       {error && <p className="error wide">{error}</p>}
       <div className="wide"><button disabled={busy}>Save listing</button></div>
     </form>
+  )
+}
+
+// phone: full-screen listing with photos, price, specs, then the usual management panel
+function MListing({ id, onClose, onChange }) {
+  const [d] = useApi('/listings/' + id)
+  const l = d?.listing
+  const photos = d?.media.filter(x => x.kind === 'photo') || []
+  const tel = (l?.owner_phone || '').replace(/\D/g, '')
+  return (
+    <div className="msheet">
+      <div className="mgallery">
+        <div className="strip">{photos.length ? photos.map(p => <img key={p.id} src={file(p.token)} alt="" />) : <span className="empty">No photos yet</span>}</div>
+        <button className="mcirc back" onClick={onClose} aria-label="Back"><Icon name="back" size={20} /></button>
+        {photos.length > 0 && <span className="pill dark count">{photos.length} photo{photos.length === 1 ? '' : 's'}</span>}
+      </div>
+      {!l ? <p className="muted pad">Loading…</p> : <div className="mpage msheet-body">
+        <div className="tags"><span className={'pill ' + (l.status === 'Available' ? 'good' : 'warnp')}>{l.status}</span><span className="pill">Ref #{l.id}</span><span className="pill">{l.purpose === 'Rent' ? 'For rent' : 'For sale'}</span></div>
+        <b className="mprice">{CUR} {Number(l.price).toLocaleString('en')}{l.purpose === 'Rent' && <small> /month</small>}</b>
+        {l.size > 0 && <small className="okline">{CUR} {pkr(Math.round(l.price / l.size))} per {l.uom}</small>}
+        <h2>{l.title || l.property_type}</h2>
+        <small className="muted"><Icon name="pin" size={15} /> {[l.address, l.area, l.city].filter(Boolean).join(', ') || '—'}</small>
+        <div className="mtiles">
+          {l.bedrooms != null && <div><Icon name="bed" size={18} /><b>{l.bedrooms}</b><small>Beds</small></div>}
+          {l.size > 0 && <div><Icon name="size" size={18} /><b>{+l.size}</b><small>{l.uom}</small></div>}
+          <div><Icon name="building" size={18} /><b>{l.property_type}</b><small>Type</small></div>
+        </div>
+        {l.features && <div className="mcard"><h3>Features</h3><p>{l.features}</p></div>}
+        <h3 className="mgroup">Manage listing</h3>
+        <ListingPanel id={id} onChange={onChange} />
+        <div className="call-bar two">
+          <a className="button soft" href={'#/properties'} onClick={onClose}>Map</a>
+          {tel && !l.owner_phone.includes('*') ? <a className="button" href={'tel:+' + tel}>Call owner</a> : <button className="button" onClick={onClose}>Done</button>}
+        </div>
+      </div>}
+    </div>
   )
 }
 

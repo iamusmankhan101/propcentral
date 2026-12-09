@@ -1483,7 +1483,7 @@ app.get('/api/leads', (req, res) => {
   const [from, p] = leadQuery(req)
   const page = Math.max(0, +req.query.page || 0), size = Math.min(500, Math.max(1, +req.query.size || 50)) // the board asks for more
   const rows = all(`SELECT l.id, c.name, c.phone, l.source, l.campaign, l.city, l.project, l.status, l.pending_status, l.score, l.agent_id, u.name agent_name,
-    l.next_action_at, l.last_activity_at, l.created_at ${from} ORDER BY l.id DESC LIMIT ? OFFSET ?`, ...p, size, page * size)
+    l.next_action_at, l.last_activity_at, l.created_at, l.property_type, l.budget_min, l.budget_max, l.locations ${from} ORDER BY l.id DESC LIMIT ? OFFSET ?`, ...p, size, page * size)
   res.json({ rows: rows.map(r => maskRow(req.user, r)), total: one(`SELECT count(*) n ${from}`, ...p).n })
 })
 
