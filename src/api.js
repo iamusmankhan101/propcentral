@@ -3,17 +3,26 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 // Platform › CRM settings sets this to a company's main account id; the server honours it only for settings endpoints.
 let actAs = null
 export const setActAs = id => { actAs = id || null }
+const offlineError = () => Object.assign(new Error('You are offline. This needs an internet connection.'), { status: 0, offline: true })
+// saved API answers live in the service worker's cache; drop them when the user signs out
+export const clearOfflineData = () => (typeof caches !== 'undefined' ? caches.delete('ec-api').catch(() => {}) : Promise.resolve())
 export async function api(path, { method, body } = {}) {
-  // offline: fail quietly instead of firing requests the browser can only reject (background polls retry later)
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw Object.assign(new Error('You are offline. Check your internet connection.'), { status: 0, offline: true })
-  const r = await fetch('/api' + path, {
-    method: method || (body ? 'POST' : 'GET'),
-    // The session is an HttpOnly cookie the browser sends by itself; the header proves the request came from this app
-    headers: { 'content-type': 'application/json', 'x-requested-with': 'ec', ...(actAs ? { 'x-act-as': String(actAs) } : {}) },
-    credentials: 'same-origin',
-    body: body && JSON.stringify(body),
-  })
-  if (r.status === 401 && path !== '/login') dispatchEvent(new Event('signed-out')) // App shows the sign-in screen
+  const verb = method || (body ? 'POST' : 'GET')
+  // offline: changes can't be saved; reads still go out so the service worker can answer from its saved copy
+  if (verb !== 'GET' && typeof navigator !== 'undefined' && navigator.onLine === false) throw offlineError()
+  let r
+  try {
+    r = await fetch('/api' + path, {
+      method: verb,
+      // The session is an HttpOnly cookie the browser sends by itself; the header proves the request came from this app
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'ec', ...(actAs ? { 'x-act-as': String(actAs) } : {}) },
+      credentials: 'same-origin',
+      body: body && JSON.stringify(body),
+    })
+  } catch {
+    throw offlineError() // no network and nothing saved for this screen yet
+  }
+  if (r.status === 401 && path !== '/login') { clearOfflineData(); dispatchEvent(new Event('signed-out')) } // App shows the sign-in screen
   const d = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
   if (typeof d?.currency === 'string') setCurrency(d.currency) // /meta and public pages carry the company currency
   if (!r.ok) {

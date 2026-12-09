@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { api, Meta, useApi, useAction, formData, fmt, go } from './api.js'
+import { api, Meta, useApi, useAction, formData, fmt, go, clearOfflineData } from './api.js'
 import Dashboard from './Dashboard.jsx'
 import Leads, { Import } from './Leads.jsx'
 import Lead from './Lead.jsx'
@@ -457,6 +457,17 @@ const ACC_NAV = [['/accounting', 'Accounting', 'wallet', 'accounting', 'more'], 
 // The platform owner manages sign-ups only, so their whole app is the Users page
 const PLATFORM_NAV = [['/users', 'Accounts', 'users', null, 'all']]
 
+// shown while the device has no connection: screens show their last saved data, saving waits for the network
+function OfflineBar() {
+  const [off, setOff] = useState(!navigator.onLine)
+  useEffect(() => {
+    const on = () => setOff(false), down = () => setOff(true)
+    addEventListener('online', on); addEventListener('offline', down)
+    return () => { removeEventListener('online', on); removeEventListener('offline', down) }
+  }, [])
+  return off ? <p className="offline-bar">You're offline. Showing the last saved data; changes need a connection.</p> : null
+}
+
 function MoreMenu({ items, path, home }) {
   const [open, setOpen] = useState(false)
   const box = useRef()
@@ -644,7 +655,7 @@ export default function App() {
   const homePath = isPlatform ? '/users' : '/'
   const home = path === homePath
 
-  const logout = async () => { await api('/logout', { body: {} }).catch(() => {}); go('/'); location.reload() }
+  const logout = async () => { await api('/logout', { body: {} }).catch(() => {}); await clearOfflineData(); go('/'); location.reload() }
   const toggleAvailable = async () => { await api('/me/available', { body: { available: !meta.me.available } }); reloadMeta() }
   const search = e => {
     const { q } = formData(e)
@@ -673,6 +684,7 @@ export default function App() {
           </div>
         </nav>
         <main>
+          <OfflineBar />
           {meta.me.trial_days_left != null && <p className="trial-bar">
             {planName(meta.me.plan)} free trial — {meta.me.trial_days_left > 0
               ? <>{meta.me.trial_days_left} day{meta.me.trial_days_left === 1 ? '' : 's'} left</>
