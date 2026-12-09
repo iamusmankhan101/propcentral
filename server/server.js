@@ -12,6 +12,7 @@ import registerWhatsapp, { registerWhatsappWebhook, WA_SCHEMA } from './whatsapp
 import registerTelephony, { registerTelephonyIngest, TEL_SCHEMA } from './telephony.js'
 import registerSocial, { registerSocialPublic, SOCIAL_SCHEMA } from './social.js'
 import registerShares, { registerSharesPublic, SHARES_SCHEMA } from './shares.js'
+import registerStays, { registerStaysPublic, STAYS_SCHEMA } from './stays.js'
 import * as webpush from 'web-push'
 import { newSecret, checkTotp } from './totp.js'
 import { PLANS, MODULES, parseModules, planOf, planName, limitLabel, plansFor, SUPPORT_WHATSAPP } from '../shared/plans.js'
@@ -173,6 +174,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
   db.exec(`CREATE TABLE IF NOT EXISTS form_config(company_id INTEGER PRIMARY KEY, form_key TEXT NOT NULL UNIQUE, updated_at TEXT)`) // per-company website form key
   db.exec(TEL_SCHEMA) // phone-exchange call log (server/telephony.js)
   db.exec(SOCIAL_SCHEMA) // social planner posts (server/social.js)
+  db.exec(STAYS_SCHEMA) // short-term rental bookings (server/stays.js)
   db.exec(SHARES_SCHEMA) // trackable property links (server/shares.js)
 
   // columns added after first release: run the migration once per schema version, not on every cold start
@@ -1097,6 +1099,7 @@ const sessionCompany = req => {
   return /^[a-f0-9]{64}$/.test(sid) ? one('SELECT COALESCE(u.owner_id,u.id) c FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.id_hash=? AND s.expires_at>?', sha256(sid), Date.now())?.c ?? null : null
 }
 registerSharesPublic({ app, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf: shareItem, waNumberOf })
+registerStaysPublic({ app, crypto, one, all, run, tx, now, err, notify, overLimit, contactFor, companyOfUserId })
 
 async function importFbLead(id, co = null) {
   planCap(co ? one('SELECT * FROM users WHERE id=?', co) : systemAccount(), 'leads')
@@ -4210,6 +4213,7 @@ app.get('/sw.js', (_req, res) => {
 registerHr({ app, one, all, run, tx, err, log, can, modulesOf, today, now, brandOfId })
 registerAccounting({ app, one, all, run, tx, err, log, can, modulesOf, today, now })
 registerTelephony({ app, crypto, one, all, run, err, can, now, scopedLead })
+registerStays({ app, crypto, one, all, run, tx, now, err, log, can, propertyFor, contactFor, contactOut, accountWhere, canEditProperty })
 registerShares({ app, crypto, one, all, run, now, err, can, coOf, scope, scopedLead, addActivity, overLimit, itemOf: shareItem, shareables, normalizePhone: L.normalizePhone, maskPhone: L.maskPhone })
 social = registerSocial({ app, crypto, one, all, run, now, err, guard, log, notify, can, coOf, projectRow, pricedUnits, fbConf, graph, defaultCompanyId, waNumberOf })
 const wa = registerWhatsapp({ app, crypto, one, all, run, err, log, can, now, addActivity, notify, scope, scopedLead })

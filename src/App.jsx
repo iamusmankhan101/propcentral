@@ -20,6 +20,7 @@ import { WaInbox, IncomingCalls } from './WhatsApp.jsx'
 import { SharePage, CallOverlay } from './Shares.jsx'
 import BookingForm from './BookingForm.jsx'
 import Portal from './Portal.jsx'
+import { Bookings, PublicStay } from './Stays.jsx'
 import Icon from './Icon.jsx'
 import { PLANS, plansFor, planName, PLAN_LIMITS, limitLabel, SUPPORT_WHATSAPP } from '../shared/plans.js'
 import logoImg from './assets/logo.png'
@@ -430,7 +431,7 @@ function MobileAccount({ me, onLogout }) {
 // desktop, "more" lives behind the overflow button so the bar stays short
 const NAV = [
   ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/projects', 'Projects', 'building', null, 'all'], ['/visits', 'Visits', 'visits', null, 'all'],
-  ['/properties', 'Properties', 'map', null, 'wide'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
+  ['/properties', 'Properties', 'map', null, 'wide'], ['/bookings', 'Bookings', 'calendar', null, 'more'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
   ['/commissions', 'Sales & commissions', 'percent', null, 'more'], ['/listings', 'Listings', 'key', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
   ['/campaigns', 'Campaigns', 'inbox', null, 'more'], ['/social', 'Social', 'calendar', 'social', 'more'],
   ['/users', 'Users', 'users', 'manage_users', 'more'], ['/settings', 'Settings', 'settings', null, 'more'], ['/audit', 'Audit', 'audit', 'audit', 'more'],
@@ -553,7 +554,7 @@ export default function App() {
   // The platform owner has no CRM pages: anything that is not Accounts goes home
   useEffect(() => {
     if (!isPlatform) return
-    const special = route.startsWith('/reset') || route.startsWith('/map/') || route.startsWith('/portal/') || route.startsWith('/s/') || route.startsWith('/verify-email')
+    const special = route.startsWith('/reset') || route.startsWith('/map/') || route.startsWith('/portal/') || route.startsWith('/s/') || route.startsWith('/stay/') || route.startsWith('/verify-email')
     if (!special && (route.split('?')[0] || '/') !== '/users') go('/users')
   }, [isPlatform, route])
 
@@ -568,6 +569,8 @@ export default function App() {
   if (share) return <SharePage token={share[1]} view={share[2]} /> // property link a lead opens: no login
   const portal = route.match(/^\/portal\/([a-f0-9]+)(?:\/receipts\/(\d+))?$/)
   if (portal) return <Portal token={portal[1]} receipt={portal[2]} key={route} /> // buyer link: no login
+  const stay = route.match(/^\/stay\/([a-f0-9]+)$/)?.[1]
+  if (stay) return <PublicStay token={stay} key={stay} /> // guest booking page: no login
   if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
   if (signedOut) return <Login />
   if (metaError) return <p className="error">{metaError}</p>
@@ -624,6 +627,7 @@ export default function App() {
           '/collections': <Collections />,
           '/listings': <Listings />,
           '/properties': <Properties />,
+          '/bookings': <Bookings />,
           '/campaigns': <Campaigns />,
           '/social': <Social query={query} key={query} />,
           '/import': <Import />,

@@ -4,6 +4,7 @@ import { Select } from './Leads.jsx'
 import { inPolygon, areasAt, fitTransform, fitCorners } from '../server/lib.js'
 const PropertyMap = lazy(() => import('./PropertyMap.jsx')) // map library loads only on this page
 import { Letterhead, brandName } from './Brand.jsx'
+import { StaysCard } from './Stays.jsx'
 
 export const STATUS_COLOR = { Let: '#1f9e5a', Ending: '#e8a10e', 'Ending soon': '#d92d20', 'Rent overdue': '#d92d20', Vacant: '#2f6fdb' }
 const KINDS = ['House', 'Upper portion', 'Lower portion', 'Apartment', 'Plot', 'Shop', 'Office', 'Building', 'Farmhouse', 'Other']
@@ -478,6 +479,7 @@ export function PropertyPage({ id }) {
         <div>
           {lease ? <Lease d={d} reload={reload} /> : d.can_edit ? <NewLease p={p} reload={reload} /> : <div className="card muted">Vacant.</div>}
           <Payments d={d} reload={reload} />
+          <StaysCard propertyId={p.id} />
         </div>
         <div>
           <div className="card">
