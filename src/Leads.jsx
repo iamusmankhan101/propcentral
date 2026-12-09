@@ -26,7 +26,7 @@ export default function Leads({ query, pipeline }) {
   const [f, setF] = useState({ filter: params.get('filter') || '', q: params.get('q') || '', status: params.get('status') || '', project: '', source: '', agent_id: '', page: 0 })
   const [view, setView] = useState(() => { try { return params.get('view') || localStorage.leadsView || 'board' } catch { return 'board' } })
   const narrow = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 900px)').matches // phone: list first
-  const [mview, setMview] = useState('list')
+  const [mview, setMview] = useState('board')
   const [showF, setShowF] = useState(false)
   const board = pipeline || (!narrow && view === 'board')
   const pick = v => { setView(v); try { localStorage.leadsView = v } catch { /* private mode */ } }
@@ -160,15 +160,17 @@ function Board({ data, reload }) {
   const [ask, setAsk] = useState(null) // { lead, status } waiting for a reason (Lost/Junk)
   const [msg, setMsg] = useState('')
   const dlg = useRef()
+  const cols = useRef()
   if (!data) return <p className="muted">Loading…</p>
   const move = (lead, status, extra = {}) => run(async () => {
     const r = await api(`/leads/${lead.id}/status`, { body: { status, ...extra } })
     setMsg(r.pending ? `Sent ${lead.name} → ${status} to your team lead for approval.` : '')
     setAsk(null); dlg.current?.close(); reload()
   })
-  const drop = status => e => {
-    e.preventDefault(); setOver(null); setError(''); setMsg('')
-    const lead = data.rows.find(l => l.id === +e.dataTransfer.getData('text/plain'))
+  const drop = status => e => { e.preventDefault(); land(+e.dataTransfer.getData('text/plain'), status) }
+  const land = (id, status) => {
+    setOver(null); setError(''); setMsg('')
+    const lead = data.rows.find(l => l.id === id)
     if (!lead || lead.status === status) return
     if (s.approval_statuses.includes(status) || status === VISIT) { setAsk({ lead, status }); dlg.current.showModal() } else move(lead, status)
   }
@@ -180,6 +182,39 @@ function Board({ data, reload }) {
     setMsg(`Visit booked for ${lead.name}. It's on the Visits page.`)
     setAsk(null); dlg.current?.close(); reload()
   })
+  // phones have no HTML drag and drop: hold a card, then drag it; near the screen edge the board scrolls
+  const touchDrag = id => e => {
+    if (e.touches.length > 1) return
+    const card = e.currentTarget, box = cols.current, sx = e.touches[0].clientX, sy = e.touches[0].clientY
+    let x = sx, y = sy, ghost, raf, st = null
+    const hit = () => { st = document.elementFromPoint(x, y)?.closest('.board-col')?.dataset.status || null; setOver(st) }
+    const noMenu = ev => ev.preventDefault()
+    const end = () => {
+      clearTimeout(timer); cancelAnimationFrame(raf); ghost?.remove(); box.classList.remove('dragging'); setOver(null)
+      document.removeEventListener('touchmove', move); document.removeEventListener('touchend', up)
+      document.removeEventListener('touchcancel', end); document.removeEventListener('contextmenu', noMenu)
+    }
+    const move = ev => {
+      x = ev.touches[0].clientX; y = ev.touches[0].clientY
+      if (!ghost) { if (Math.hypot(x - sx, y - sy) > 10) end(); return } // moved before the hold: it's a scroll
+      ev.preventDefault()
+      ghost.style.transform = `translate(${x - sx}px, ${y - sy}px) rotate(2deg)`
+      hit()
+    }
+    const up = ev => { if (ghost) { ev.preventDefault(); if (st) land(id, st) } end() } // preventDefault: no click, so no navigation
+    const start = () => {
+      const r = card.getBoundingClientRect()
+      ghost = card.cloneNode(true); ghost.classList.add('board-ghost')
+      Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' })
+      document.body.append(ghost); box.classList.add('dragging'); navigator.vibrate?.(15)
+      document.addEventListener('contextmenu', noMenu)
+      const edge = () => { if (x < 40) box.scrollLeft -= 10; else if (x > innerWidth - 40) box.scrollLeft += 10; hit(); raf = requestAnimationFrame(edge) }
+      edge()
+    }
+    const timer = setTimeout(start, 300)
+    document.addEventListener('touchmove', move, { passive: false })
+    document.addEventListener('touchend', up); document.addEventListener('touchcancel', end)
+  }
   const now = new Date().toISOString()
   const minDate = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16)
   return (
@@ -187,18 +222,18 @@ function Board({ data, reload }) {
       {error && <p className="error">{error}</p>}
       {msg && <p className="ok">{msg}</p>}
       {data.total > data.rows.length && <p className="muted">Showing the newest {data.rows.length} of {data.total} leads. Use the filters to narrow it down.</p>}
-      <div className={'board-cols' + (busy ? ' busy' : '')}>
+      <div ref={cols} className={'board-cols' + (busy ? ' busy' : '')}>
         {s.statuses.map(st => {
           const list = data.rows.filter(l => l.status === st)
           return (
-            <div key={st} className={'board-col' + (over === st ? ' over' : '')}
+            <div key={st} data-status={st} className={'board-col' + (over === st ? ' over' : '')}
               onDragOver={e => { e.preventDefault(); setOver(st) }} onDragLeave={() => setOver(o => (o === st ? null : o))} onDrop={drop(st)}>
               <div className="row between board-col-header"><Status s={st} /><b className="count dark">{list.length}</b></div>
               {list.length === 0 ? (
                 <div className="board-empty-hint">Drop leads here</div>
               ) : (
                 list.map(l => (
-                  <a key={l.id} href={'#/leads/' + l.id} className="board-card" draggable onDragStart={e => e.dataTransfer.setData('text/plain', l.id)}>
+                  <a key={l.id} href={'#/leads/' + l.id} className="board-card" draggable onDragStart={e => e.dataTransfer.setData('text/plain', l.id)} onTouchStart={touchDrag(l.id)}>
                     <div className="row between">
                       <b>{l.name}</b>
                       {l.score != null && <span className="board-score" title={`Score: ${l.score}`}>⚡{l.score}</span>}

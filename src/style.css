@@ -962,6 +962,9 @@ button.danger-solid { background: var(--down); border-color: var(--down); }
 .board-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(16,18,24,.1); border-color: rgba(0,0,0,.12); }
 .board-card:active { cursor: grabbing; }
 .board-card small { font-size: 12px; }
+.board-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.board-ghost { position: fixed; z-index: 1000; pointer-events: none; margin: 0; opacity: .95; box-shadow: 0 12px 28px rgba(16,18,24,.25); }
+.board-cols.dragging { scroll-snap-type: none; }
 .board-score { font-size: 11px; font-weight: 800; background: #fff2e8; color: var(--s1); padding: 2px 6px; border-radius: 6px; }
 .board-phone { font-size: 12px; font-weight: 700; color: #2f6fdb; }
 .board-agent { font-weight: 600; }
