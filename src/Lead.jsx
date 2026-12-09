@@ -52,6 +52,18 @@ export default function Lead({ id }) {
         </div>
       </div>
 
+      {!['Lost', 'Junk'].includes(lead.status) && <ol className="stepper card">
+        {m.settings.statuses.filter(st => !['Lost', 'Junk', 'Not Reachable'].includes(st)).map((st, i, arr) => {
+          const at = arr.indexOf(lead.status)
+          return <li key={st} className={i < at ? 'done' : i === at ? 'now' : ''}><i>{i < at ? '✓' : i + 1}</i><span>{st}</span></li>
+        })}
+      </ol>}
+      {!masked && <div className="call-bar m-only">
+        <a className="button" href={'tel:+' + lead.phone}>☎ Call {lead.name.split(' ')[0]}</a>
+        <a className="sq wa" href={'https://wa.me/' + lead.phone} target="_blank" rel="noreferrer" aria-label="WhatsApp">WA</a>
+        {lead.email && <a className="sq" href={'mailto:' + lead.email} aria-label="Email">@</a>}
+      </div>}
+
       {lead.pending_status && <Pending lead={lead} reload={reload} />}
 
       <div className="cols">

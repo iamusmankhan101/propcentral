@@ -430,9 +430,9 @@ function MobileAccount({ me, onLogout }) {
 // [path, label, icon, permission, placement]: "all" sits in the bar everywhere, "wide" only on
 // desktop, "more" lives behind the overflow button so the bar stays short
 const NAV = [
-  ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/projects', 'Projects', 'building', null, 'all'], ['/visits', 'Visits', 'visits', null, 'all'],
+  ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/pipeline', 'Pipeline', 'layers', null, 'all'], ['/listings', 'Listings', 'key', null, 'all'], ['/projects', 'Projects', 'building', null, 'wide'], ['/visits', 'Visits', 'visits', null, 'wide'],
   ['/properties', 'Properties', 'map', null, 'wide'], ['/bookings', 'Bookings', 'calendar', null, 'more'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
-  ['/commissions', 'Sales & commissions', 'percent', null, 'more'], ['/listings', 'Listings', 'key', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
+  ['/commissions', 'Sales & commissions', 'percent', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
   ['/campaigns', 'Campaigns', 'inbox', null, 'more'], ['/social', 'Social', 'calendar', 'social', 'more'],
   ['/users', 'Users', 'users', 'manage_users', 'more'], ['/settings', 'Settings', 'settings', null, 'more'], ['/audit', 'Audit', 'audit', 'audit', 'more'],
 ]
@@ -476,8 +476,8 @@ function MoreMenu({ items, path, home }) {
       </button>
       {open && (
         <div className="more-menu" role="menu">
-          {items.map(([href, label, icon]) => (
-            <a key={href} href={'#' + href} role="menuitem" className={isActive([href]) ? 'active' : ''} onClick={() => setOpen(false)}>
+          {items.map(([href, label, icon, , group]) => (
+            <a key={href} href={'#' + href} role="menuitem" className={[isActive([href]) ? 'active' : '', group === 'wide' ? 'm-only' : ''].join(' ')} onClick={() => setOpen(false)}>
               <Icon name={icon} size={18} /><span>{label}</span>
             </a>
           ))}
@@ -594,7 +594,8 @@ export default function App() {
   const nav = isPlatform ? PLATFORM_NAV
     : [...NAV, ...(meta.wa?.connected ? [WA_NAV] : []), ...(hrOn ? HR_NAV : []), ...(accOn ? ACC_NAV : [])]
 
-  const moreItems = nav.filter(n => (!n[3] || meta.perms.includes(n[3])) && n[4] === 'more')
+  // phone More menu also carries the desktop-only ("wide") pages; they're hidden in it on desktop
+  const moreItems = nav.filter(n => (!n[3] || meta.perms.includes(n[3])) && (n[4] === 'more' || n[4] === 'wide'))
   const navItems = nav.filter(n => !n[3] || meta.perms.includes(n[3]))
   // the longest matching path is the active one, so /hr/payroll does not also light up /hr
   const activeHref = navItems.map(n => n[0]).filter(h => (h === homePathOf(isPlatform) ? path === h : path === h || path.startsWith(h + '/') || path.startsWith(h + '?'))).sort((a, b) => b.length - a.length)[0]
@@ -622,6 +623,7 @@ export default function App() {
         '/audit': <Audit />,
         ...(propertyOn ? {
           '/leads': <Leads query={query} key={query} />,
+          '/pipeline': <Leads query={query} key={'p' + query} pipeline />,
           '/visits': <Visits />,
           '/projects': <Projects />,
           '/collections': <Collections />,
