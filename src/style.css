@@ -1056,6 +1056,11 @@ pre.code { background: var(--ink); color: #e9e9ec; padding: 14px 16px; border-ra
 table.perm-grid th:not(:first-child), table.perm-grid td:not(:first-child) { text-align: center; white-space: nowrap; }
 table.perm-grid td:first-child { min-width: 220px; }
 table.perm-grid input[type=checkbox] { width: 18px; height: 18px; }
+table.perm-grid :is(th, td):first-child { position: sticky; left: 0; background: #fff; z-index: 1; }
+@media (max-width: 900px) {
+  body table.perm-grid td:first-child { min-width: 150px; max-width: 150px; white-space: normal; }
+  body table.perm-grid th:not(:first-child) { white-space: normal; min-width: 64px; font-size: 11px; line-height: 1.2; }
+}
 
 .report-title { margin: 18px 0 12px; }
 table.report th { white-space: nowrap; }
@@ -1547,13 +1552,21 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
   .page-head.own-head .topbar > :is(.mobile-head, form.search, .bell, a.glass.button, .avail) { display: none !important; }
   .page-head.own-head .page-title { display: none; }
   .page-head.home .topbar > :is(form.search, a.glass.button) { display: none !important; }
-  .page-head .topbar { grid-template-columns: minmax(0, 1fr) 48px 48px; grid-template-areas: "greet bell acct"; }
+  .page-head.home .topbar { grid-template-columns: minmax(0, 1fr) 48px 48px; grid-template-areas: "greet bell acct"; }
+  /* other pages: one row of search, bell, add, account; the page title below says where you are */
+  .page-head:not(.home) .topbar { grid-template-columns: minmax(0, 1fr) 48px 48px 48px; grid-template-areas: "search bell add acct"; column-gap: 8px; }
+  .page-head:not(.home) .topbar .greet { display: none; }
+  .page-head:not(.home) .topbar > form.search { height: 48px; margin: 0; border-radius: 24px; background: #fff; box-shadow: 0 2px 10px rgba(39,25,23,.07); }
+  .page-head:not(.home) .topbar > a.glass.button { width: 48px; height: 48px; border-radius: 50%; }
   .page-head .topbar .acct { grid-area: acct; }
   .page-head .topbar .greet { grid-area: greet; }
   .page-head .topbar .greet small { display: block !important; font-size: 13.5px; color: var(--muted); font-weight: 600; }
   .page-head .topbar .greet b { font-size: 24px; letter-spacing: -.035em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .page-head .topbar .acct .avatar { width: 48px; height: 48px; border-radius: 50%; background: var(--accent-grad); color: #fff; border: 0; font-weight: 800; }
   .page-head .topbar .bell { width: 48px; height: 48px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 2px 10px rgba(39,25,23,.07); }
+  .page-head .topbar .bell > .icon-btn { width: 100%; height: 100%; border-radius: 50%; background: none; border: 0; box-shadow: none; color: var(--text); }
+  .page-head .topbar .bell .icon-btn svg { width: 22px; height: 22px; }
+  .page-head .topbar .bell .badge { top: 2px; right: 0; min-width: 18px; text-align: center; border: 2px solid #fff; line-height: 15px; }
 
   /* bottom nav: icon + label, active item in a soft orange pill */
   nav { background: #fff !important; color: var(--muted); border: 1px solid #ece7e3 !important; box-shadow: 0 10px 30px rgba(39,25,23,.12) !important; height: 74px; padding: 8px; border-radius: 28px; display: flex; justify-content: space-between; gap: 2px; }
@@ -1601,6 +1614,9 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
   .chips > * { flex-shrink: 0; white-space: nowrap; }
   .chips button { background: #fff; color: var(--text); border: 0; border-radius: 999px; padding: 10px 18px; font-size: 14.5px; font-weight: 600; box-shadow: 0 1px 6px rgba(39,25,23,.06); }
   .chips button.on { background: var(--accent-grad); color: #fff; }
+  /* settings lists are edited, not filtered: wrap them, keep the × small */
+  .settings-body .chips { flex-wrap: wrap; overflow: visible; }
+  .settings-body .chips button { background: none; box-shadow: none; padding: 0 5px; font-size: 16px; color: var(--muted); }
   .mgroup { margin-top: 18px !important; font-size: 14.5px; align-items: center; }
   .track { height: 8px; border-radius: 9px; background: #f1ece8; overflow: hidden; }
   .track i { display: block; height: 100%; border-radius: 9px; background: var(--accent); }
