@@ -63,7 +63,7 @@ test('lead CSV and XLSX exports are valid import files', async t => {
   const performanceRows = (await performance.json()).rows
   const agentPerformance = performanceRows.find(u => u.id === agent.id)
   assert.ok(agentPerformance, 'the performance tab includes every created user')
-  assert.ok(agentPerformance.daily_leads >= 1)
+  assert.ok(agentPerformance.new_leads >= 1)
   assert.ok(agentPerformance.total_leads >= 1)
 
   const csv = await fetch(base + '/leads/export', { headers: { ...auth(token) } })

@@ -575,13 +575,32 @@ function eligibleAgents({ team_id = null, branch_id = null } = {}, exclude = nul
     closedJson(), team_id, team_id, branch_id, branch_id, exclude, company, company).filter(a => a.open < a.max_open)
 }
 
+// Everyone who follows a lead: its agent, that agent's team leads, and the company's managers.
+// The person who made the change never hears about it; `skip` leaves out people already told another way.
+const leadName = id => one('SELECT c.name FROM leads l JOIN contacts c ON c.id=l.contact_id WHERE l.id=?', id)?.name || `Lead #${id}`
+function notifyLead(leadId, text, actorId, skip = []) {
+  const l = one('SELECT agent_id, company_id FROM leads WHERE id=?', leadId)
+  if (!l) return
+  const to = new Set([l.agent_id,
+    ...(l.agent_id ? all(`SELECT id FROM users WHERE role='team_lead' AND active=1 AND team_id=(SELECT team_id FROM users WHERE id=?)`, l.agent_id).map(u => u.id) : []),
+    ...all(`SELECT id FROM users WHERE active=1 AND role IN ('admin','owner','sales_head') AND (id=? OR owner_id=?)`, l.company_id, l.company_id).map(u => u.id)])
+  for (const id of [actorId, ...skip]) to.delete(id)
+  to.delete(null); to.delete(undefined)
+  to.forEach(id => notify(id, text, leadId))
+}
+
 function setAgent(leadId, agentId, reason, actorId) {
-  const t = now()
+  const t = now(), before = one('SELECT agent_id FROM leads WHERE id=?', leadId)?.agent_id
   run('UPDATE leads SET agent_id=?, assigned_at=?, sla_level=0, branch_id=(SELECT branch_id FROM users WHERE id=?) WHERE id=?', agentId, t, agentId, leadId)
   run('UPDATE users SET last_assigned_at=? WHERE id=?', t, agentId)
   const { name } = one('SELECT name FROM users WHERE id=?', agentId)
   addActivity(leadId, actorId, 'system', `Assigned to ${name}. ${reason}`)
-  notify(agentId, `New lead assigned: ${one('SELECT c.name FROM leads l JOIN contacts c ON c.id=l.contact_id WHERE l.id=?', leadId).name}`, leadId, { sms: true })
+  const lname = leadName(leadId)
+  notify(agentId, `New lead assigned: ${lname}`, leadId, { sms: true })
+  if (before && before !== agentId) { // a reassignment (a brand-new lead is announced by createLead instead)
+    if (actorId && actorId !== before) notify(before, `${lname} was reassigned to ${name}`, leadId)
+    notifyLead(leadId, `${lname} reassigned to ${name}`, actorId, [agentId, before])
+  }
 }
 
 function autoAssign(leadId, { exclude = null, reason = 'Auto-assigned', quiet = false } = {}) {
@@ -643,6 +662,9 @@ const createLead = tx((input, actorId = null, agentId = null) => {
   if (agentId) setAgent(leadId, agentId, 'Manual entry.', actorId)
   else autoAssign(leadId)
   rescore(leadId)
+  // managers and team leads hear about every new lead; the assigned agent was already told by setAgent
+  const owner = one('SELECT u.id, u.name FROM leads l JOIN users u ON u.id=l.agent_id WHERE l.id=?', leadId)
+  notifyLead(leadId, `New lead: ${input.name.trim()} via ${input.source}${owner ? ` → ${owner.name}` : ' (unassigned)'}`, actorId, [owner?.id])
   return { lead_id: leadId, duplicate: false }
 })
 
@@ -1630,6 +1652,10 @@ function applyStatus(lead, status, actor, reason) {
     status, reason || null, status === 'Lost' ? now() : null, lead.id)
   addActivity(lead.id, actor, 'system', `Status: ${lead.status} → ${status}${reason ? ` (${reason})` : ''}`)
   rescore(lead.id)
+  if (lead.status !== status) {
+    const by = actor ? one('SELECT name FROM users WHERE id=?', actor)?.name : null
+    notifyLead(lead.id, `${leadName(lead.id)}: ${lead.status} → ${status}${by ? ` by ${by}` : ''}${reason ? ` (${reason})` : ''}`, actor)
+  }
 }
 app.post('/api/leads/:id/status', (req, res) => {
   const lead = scopedLead(req.user, req.params.id)
