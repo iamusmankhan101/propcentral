@@ -1,6 +1,6 @@
 // Trackable property links (send to a lead, public page, "viewing now") and the incoming-call card.
 import { useEffect, useRef, useState } from 'react'
-import { api, useApi, useAction, fmt, pkr, phone } from './api.js'
+import { api, useApi, useAction, fmt, pkr, phone, CUR , setCurrency } from './api.js'
 
 const ago = d => {
   if (!d) return 'never'
@@ -52,7 +52,7 @@ function PropertyView({ d, h = 'h2' }) {
     <>
       {d.photos.length > 0 && <div className="share-photos">{d.photos.map((p, i) => <img key={i} src={p} alt={`${d.title} photo ${i + 1}`} loading={i ? 'lazy' : 'eager'} />)}</div>}
       <H className="pv-title">{d.title}</H>
-      {d.price ? <p className="share-price">{d.price_from ? 'From ' : ''}PKR {pkr(d.price)}</p> : null}
+      {d.price ? <p className="share-price">{d.price_from ? 'From ' : ''}{CUR} {pkr(d.price)}</p> : null}
       {d.location && <p className="muted" style={{ margin: 0 }}>{d.location}</p>}
       {factsOf(d).length > 0 && <ul className="share-facts">{factsOf(d).map(f => <li key={f}>{f}</li>)}</ul>}
       {d.features.length > 0 && <ul className="share-features">{d.features.map(f => <li key={f}>{f}</li>)}</ul>}
@@ -62,7 +62,7 @@ function PropertyView({ d, h = 'h2' }) {
           <h3>Available units <span className="count">{d.units.length}</span></h3>
           <table>
             <thead><tr><th>Unit</th><th>Size</th>{d.units.some(u => u.price) && <th>Price</th>}</tr></thead>
-            <tbody>{d.units.map((u, i) => <tr key={i}><td>{u.label}{u.facing && <small className="muted"> · {u.facing}</small>}</td><td>{[u.size, u.uom, u.type].filter(Boolean).join(' ')}</td>{d.units.some(x => x.price) && <td className="nowrap">{u.price ? 'PKR ' + pkr(u.price) : '—'}</td>}</tr>)}</tbody>
+            <tbody>{d.units.map((u, i) => <tr key={i}><td>{u.label}{u.facing && <small className="muted"> · {u.facing}</small>}</td><td>{[u.size, u.uom, u.type].filter(Boolean).join(' ')}</td>{d.units.some(x => x.price) && <td className="nowrap">{u.price ? `${CUR} ` + pkr(u.price) : '—'}</td>}</tr>)}</tbody>
           </table>
         </div>
       )}
@@ -108,7 +108,7 @@ function SendDialog({ lead, onClose, onSent }) {
                 <span className="prop-cover">{i.cover ? <img src={i.cover} alt="" loading="lazy" /> : <span>{KIND_LABEL[i.kind]}</span>}</span>
                 {i.kind === 'project' && <span className="prop-tag">Whole project</span>}
                 <b>{i.title}</b>
-                {i.price ? <span className="prop-price">{i.price_from ? 'from ' : ''}PKR {pkr(i.price)}</span> : null}
+                {i.price ? <span className="prop-price">{i.price_from ? 'from ' : ''}{CUR} {pkr(i.price)}</span> : null}
                 <small className="muted">{i.kind === 'project' ? [i.location, `${i.units} unit${i.units === 1 ? '' : 's'} available`].filter(Boolean).join(' · ') : [i.location, ...factsOf(i).slice(0, 2)].filter(Boolean).join(' · ')}</small>
                 <small className="muted">{[i.photos && `${i.photos} photo${i.photos === 1 ? '' : 's'}`, i.materials && `${i.materials} file${i.materials === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || 'No photos yet'}</small>
               </button>
@@ -169,7 +169,7 @@ export function SharePage({ token, view }) {
   const [d, setD] = useState()
   const [error, setError] = useState('')
   useEffect(() => {
-    fetch(`/api/public/s/${token}/data`).then(r => r.json().then(j => (r.ok ? setD(j) : setError(j.error || 'This link is not valid')))).catch(() => setError('Could not load this property. Check your connection.'))
+    fetch(`/api/public/s/${token}/data`).then(r => r.json().then(j => (r.ok ? (setCurrency(j.currency), setD(j)) : setError(j.error || 'This link is not valid')))).catch(() => setError('Could not load this property. Check your connection.'))
   }, [token])
   useEffect(() => { // time on page; tracking must never get in the way of the page
     if (!view) return
@@ -205,7 +205,7 @@ export function CallCard({ phone: number, onClose }) {
   const [error, setError] = useState('')
   useEffect(() => { api('/calls/lookup?phone=' + encodeURIComponent(number)).then(setD, e => setError(e.message)) }, [number])
   const l = d?.lead
-  const budget = l && (l.budget_min || l.budget_max) ? `PKR ${[l.budget_min, l.budget_max].filter(Boolean).map(pkr).join(' – ')}` : null
+  const budget = l && (l.budget_min || l.budget_max) ? `${CUR} ${[l.budget_min, l.budget_max].filter(Boolean).map(pkr).join(' – ')}` : null
   const want = l && [l.interest, l.property_type, l.project, l.locations || l.city].filter(Boolean).join(' · ')
   return (
     <div className="call-card" role="alert">

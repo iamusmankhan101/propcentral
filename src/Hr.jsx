@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { api, useApi, useMeta, useAction, formData } from './api.js'
+import { api, useApi, useMeta, useAction, formData, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 import { Letterhead } from './Brand.jsx'
 
 // HR & Payroll module (server/hr.js). Salaries are exact PKR figures, never rounded to Lac/Cr like the sales screens.
-const rs = n => (n == null ? '—' : 'PKR ' + Number(n).toLocaleString('en-PK'))
+const rs = n => (n == null ? '—' : `${CUR} ` + Number(n).toLocaleString('en-PK'))
 const thisMonth = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 7)
 const todayStr = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10)
 const label = s => String(s || '').replace('_', ' ').replace(/^./, c => c.toUpperCase())
@@ -59,9 +59,9 @@ function EmployeeForm({ e = {}, canPay, users, onDone }) {
       <label>CRM login (links their sales commission)<Select name="user_id" defaultValue={e.user_id ?? ''} options={(users || []).map(u => [u.id, u.name])} /></label>
       {canPay && <>
         <label>Pay type<Select name="pay_type" value={type} onChange={x => setType(x.target.value)} options={PAY} blank={null} /></label>
-        {type !== 'commission' && type !== 'daily' && <label>Monthly salary (PKR)<input type="number" min="0" name="base_salary" defaultValue={e.base_salary ?? 0} /></label>}
-        {type === 'daily' && <label>Daily rate (PKR)<input type="number" min="0" name="daily_rate" defaultValue={e.daily_rate ?? 0} /></label>}
-        {type !== 'commission' && <label>Monthly allowance (PKR)<input type="number" min="0" name="allowance" defaultValue={e.allowance ?? 0} /></label>}
+        {type !== 'commission' && type !== 'daily' && <label>Monthly salary ({CUR})<input type="number" min="0" name="base_salary" defaultValue={e.base_salary ?? 0} /></label>}
+        {type === 'daily' && <label>Daily rate ({CUR})<input type="number" min="0" name="daily_rate" defaultValue={e.daily_rate ?? 0} /></label>}
+        {type !== 'commission' && <label>Monthly allowance ({CUR})<input type="number" min="0" name="allowance" defaultValue={e.allowance ?? 0} /></label>}
         {(type === 'commission' || type === 'both') && <label>Commission rate (%)<input type="number" min="0" max="100" step="0.01" name="commission_rate" defaultValue={e.commission_rate ?? 0} /></label>}
         <label>Paid leave allowance (days/month)<input type="number" min="0" name="paid_leaves_per_month" defaultValue={e.paid_leaves_per_month ?? 0} /></label>
         <label>Standard hours/day<input type="number" min="0.5" step="0.5" name="standard_hours_per_day" defaultValue={e.standard_hours_per_day ?? 8} /></label>
@@ -270,7 +270,7 @@ export function Payroll() {
         <form className="row" onSubmit={addAdj}>
           <Select name="employee_id" required options={(emps || []).map(e => [e.id, e.name])} />
           <Select name="kind" required blank={null} options={[['allowance', 'Allowance'], ['bonus', 'Bonus'], ['deduction', 'Deduction'], ['advance', 'Advance recovery']]} />
-          <input name="amount" type="number" min="1" placeholder="Amount (PKR)" required />
+          <input name="amount" type="number" min="1" placeholder={`Amount (${CUR})`} required />
           <input name="note" placeholder="Note" />
           <button disabled={busy}>Add</button>
         </form>

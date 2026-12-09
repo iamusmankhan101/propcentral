@@ -2,7 +2,7 @@ import { WaPanel } from './WhatsApp.jsx'
 import { PhoneCallsCard } from './PhoneCalls.jsx'
 import { SendProperty, openSendProperty } from './Shares.jsx'
 import { useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, toIso, pkr, phone, go } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, toIso, pkr, phone, go, CUR } from './api.js'
 import { Select, Status, LeadFields, packCustom } from './Leads.jsx'
 
 function CopyButton({ text, label = 'Copy' }) {
@@ -73,7 +73,7 @@ export default function Lead({ id }) {
           <ul className="timeline card">
             {activities.map(a => (
               <li key={a.id} className={a.type === 'system' ? 'sys' : ''}>
-                <div>{a.type !== 'system' && <b>{a.type.replace('_', ' ')}{a.amount && ` · PKR ${pkr(a.amount)}`}</b>}{a.outcome && ` · ${a.outcome}`} <small className="muted">{a.user_name || 'System'} · {fmt(a.created_at)}</small></div>
+                <div>{a.type !== 'system' && <b>{a.type.replace('_', ' ')}{a.amount && ` · ${CUR} ${pkr(a.amount)}`}</b>}{a.outcome && ` · ${a.outcome}`} <small className="muted">{a.user_name || 'System'} · {fmt(a.created_at)}</small></div>
                 {a.notes && <div>{a.notes}</div>}
                 {a.next_action_at && <small className="muted">Next: {a.next_action || 'follow up'} on {fmt(a.next_action_at)}</small>}
               </li>
@@ -225,7 +225,7 @@ function RecordOffer({ lead, units, reload }) {
       <h3>Record offer</h3>
       <div className="row">
         <Select name="by" options={['Client', 'Company']} blank={null} />
-        <input name="amount" type="number" min="1" placeholder="Amount (PKR) *" required style={{ flex: 1 }} />
+        <input name="amount" type="number" min="1" placeholder={`Amount (${CUR}) *`} required style={{ flex: 1 }} />
       </div>
       <Select name="unit" options={units.map(u => `${u.project} ${u.block ? u.block + ' ' : ''}#${u.unit_no}`)} blank="Unit (optional)" />
       <input name="notes" placeholder="Terms, e.g. 30% down, rest in 2 years" />

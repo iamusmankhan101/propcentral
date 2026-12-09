@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, shrinkImage, readFile } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, shrinkImage, readFile, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 
 const UOMS = ['marla', 'kanal', 'sqft', 'sqyd']
@@ -33,7 +33,7 @@ export default function Listings() {
           {rows?.map(l => (
             <button key={l.id} className={'card listing' + (sel === l.id ? ' sel' : '')} onClick={() => setSel(l.id)}>
               {l.cover ? <img src={file(l.cover)} alt="" /> : <span className="no-photo">{l.property_type}</span>}
-              <b>PKR {pkr(l.price)}{l.purpose === 'Rent' && <small> /month</small>}</b>
+              <b>{CUR} {pkr(l.price)}{l.purpose === 'Rent' && <small> /month</small>}</b>
               <span>{l.title || `${l.size ?? ''} ${l.uom ?? ''} ${l.property_type}`}</span>
               <small className="muted">{[l.area, l.city].filter(Boolean).join(', ')} · {l.purpose}{l.status !== 'Available' && ` · ${l.status}`}</small>
             </button>
@@ -57,7 +57,7 @@ function ListingFields({ l = {} }) {
     <label>Address<input name="address" defaultValue={l.address} /></label>
     <label>Size<input name="size" type="number" min="0" step="any" defaultValue={l.size} /></label>
     <label>Unit<Select name="uom" options={UOMS} defaultValue={l.uom || 'marla'} blank={null} /></label>
-    <label>Price (PKR) *<input name="price" type="number" min="1" defaultValue={l.price} required placeholder="Rent per month" /></label>
+    <label>Price ({CUR}) *<input name="price" type="number" min="1" defaultValue={l.price} required placeholder="Rent per month" /></label>
     <label>Bedrooms<input name="bedrooms" type="number" min="0" defaultValue={l.bedrooms} /></label>
     <label className="wide">Features<input name="features" defaultValue={l.features} placeholder="Corner, furnished, gas, parking…" /></label>
     <label className="wide">Internal notes<textarea name="notes" rows="2" defaultValue={l.notes} /></label>
@@ -100,13 +100,13 @@ function ListingPanel({ id, onChange }) {
     run(async () => { for (const f of files) await api('/media', { body: { entity: 'listing', entity_id: l.id, kind: 'photo', name: f.name, data: await shrinkImage(f) } }); reload(); onChange() })
   }
   const removePhoto = ph => confirm('Delete this photo?') && run(async () => { await api('/media/' + ph.id, { method: 'DELETE' }); done() })
-  const share = `${l.purpose === 'Rent' ? 'For rent' : 'For sale'}: ${l.title || l.property_type}\n${[l.area, l.city].filter(Boolean).join(', ')}${l.size ? ` · ${+l.size} ${l.uom}` : ''}${l.bedrooms ? ` · ${l.bedrooms} bed` : ''}\nPKR ${pkr(l.price)}${l.purpose === 'Rent' ? ' /month' : ''}${l.features ? `\n${l.features}` : ''}${media.length ? '\n\nPhotos:\n' + media.map(p => location.origin + file(p.token)).join('\n') : ''}`
+  const share = `${l.purpose === 'Rent' ? 'For rent' : 'For sale'}: ${l.title || l.property_type}\n${[l.area, l.city].filter(Boolean).join(', ')}${l.size ? ` · ${+l.size} ${l.uom}` : ''}${l.bedrooms ? ` · ${l.bedrooms} bed` : ''}\n${CUR} ${pkr(l.price)}${l.purpose === 'Rent' ? ' /month' : ''}${l.features ? `\n${l.features}` : ''}${media.length ? '\n\nPhotos:\n' + media.map(p => location.origin + file(p.token)).join('\n') : ''}`
   return (
     <div className="card unit-panel">
       <div className="row between"><h3>{l.title || l.property_type}</h3><span className="status">{l.status}</span></div>
       <p className="muted">{l.purpose} · {l.property_type} · {[l.address, l.area, l.city].filter(Boolean).join(', ') || '—'}</p>
       <div className="inset left">
-        <div className="line total"><span>{l.purpose === 'Rent' ? 'Rent / month' : 'Asking price'}</span><b>PKR {pkr(l.price)}</b></div>
+        <div className="line total"><span>{l.purpose === 'Rent' ? 'Rent / month' : 'Asking price'}</span><b>{CUR} {pkr(l.price)}</b></div>
         {l.size && <div className="line"><span>Size</span><b>{+l.size} {l.uom}</b></div>}
         {l.bedrooms != null && <div className="line"><span>Bedrooms</span><b>{l.bedrooms}</b></div>}
         {l.features && <div className="line"><span>Features</span><b>{l.features}</b></div>}

@@ -1576,17 +1576,18 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 .call-bar { position: fixed; z-index: 30; left: 14px; right: 14px; bottom: calc(84px + env(safe-area-inset-bottom)); gap: 8px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 10px 30px rgba(39,25,23,.14); }
 .call-bar .button { flex: 1; justify-content: center; height: 44px; display: flex; align-items: center; background: var(--accent); border-color: var(--accent); color: #fff; border-radius: 14px; }
 .call-bar .sq { width: 44px; height: 44px; }
-.card.listing { border-radius: 18px; overflow: hidden; }
-.card.listing img, .card.listing .no-photo { border-radius: 14px; }
 
-@media (min-width: 901px) { .more-menu a.m-only { display: none !important; } }
+/* the redesign is phone-only: desktop keeps its original look */
+@media (min-width: 901px) { .more-menu a.m-only, .dash-hero, .top-agents, .stepper, .stage-bar { display: none !important; } }
 @media (max-width: 900px) {
   .m-only { display: revert !important; }
   .lead-cards.m-only, .call-bar.m-only, .chips.m-only { display: flex !important; }
   .lead-cards.m-only { display: grid !important; }
   .round-add.m-only { display: grid !important; }
   .d-only { display: none !important; }
-  .more-menu a.m-only { display: flex !important; }
+  .more-menu a.m-only, nav > a.m-only { display: flex !important; }
+  .card.listing { border-radius: 18px; overflow: hidden; }
+  .card.listing img, .card.listing .no-photo { border-radius: 14px; }
   nav > a.active, nav .more-btn.active { background: var(--accent-soft); color: var(--accent); }
   section:has(.call-bar) { padding-bottom: 70px; }
 }

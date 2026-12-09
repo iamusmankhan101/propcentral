@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import JsBarcode from 'jsbarcode'
 import { createPortal } from 'react-dom'
-import { api, useApi, useMeta, useAction, formData, fmt, pkr, go, phone, shrinkImage, readFile } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, pkr, go, phone, shrinkImage, readFile, CUR } from './api.js'
 import logoImg from './assets/logo.png'
 import { Letterhead, brandName } from './Brand.jsx'
 import { Select, Status } from './Leads.jsx'
@@ -164,7 +164,7 @@ export function Project({ id }) {
                   <div className="unit-grid">
                     {list.map(u => (
                       <button key={u.id} className={'unit ' + cls(u.status) + (unitId === u.id ? ' sel' : '')} onClick={() => setUnitId(u.id)}
-                        aria-label={`Unit ${u.unit_no}, ${u.size ?? ''} ${u.uom}, ${u.status}`} title={`${u.unit_type} · ${u.size ?? '?'} ${u.uom} · ${u.status}${u.price ? ' · PKR ' + pkr(u.price.total) : ''}`}>
+                        aria-label={`Unit ${u.unit_no}, ${u.size ?? ''} ${u.uom}, ${u.status}`} title={`${u.unit_type} · ${u.size ?? '?'} ${u.uom} · ${u.status}${u.price ? ` · ${CUR} ` + pkr(u.price.total) : ''}`}>
                         <b>{u.unit_no}</b><small>{u.size ?? '—'} {u.uom === 'marla' ? 'M' : u.uom === 'kanal' ? 'K' : u.uom}</small>
                       </button>
                     ))}
@@ -205,7 +205,7 @@ function towersOf(units) {
   return Object.entries(t).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
     .map(([name, floors]) => [name, Object.entries(floors).sort(([a], [b]) => floorNo(b) - floorNo(a) || b.localeCompare(a)).map(([f, list]) => [f, list.sort(byUnitNo)])])
 }
-const unitTitle = u => `${u.unit_no} · ${u.unit_type} · ${u.size ?? '?'} ${u.uom} · ${u.status}${u.price ? ' · PKR ' + pkr(u.price.total) : ''}`
+const unitTitle = u => `${u.unit_no} · ${u.unit_type} · ${u.size ?? '?'} ${u.uom} · ${u.status}${u.price ? ` · ${CUR} ` + pkr(u.price.total) : ''}`
 
 function Towers({ units, unitId, onPick, mode }) {
   const towers = towersOf(units)
@@ -497,7 +497,7 @@ function AllotForm({ u, onDone, onCancel }) {
         <Select name="status" options={['Sold', 'Booked']} blank={null} />
         <input name="sale_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required aria-label="Sale date" />
       </div>
-      <input name="price" type="number" min="1" placeholder={u.price ? `Sale price (list PKR ${pkr(u.price.total)})` : 'Sale price (PKR) *'} required={!u.price} />
+      <input name="price" type="number" min="1" placeholder={u.price ? `Sale price (list ${CUR} ${pkr(u.price.total)})` : `Sale price (${CUR}) *`} required={!u.price} />
       <input name="allotment_no" placeholder="Allotment / file no. (auto if empty)" />
       <input name="note" placeholder="Note" />
       <details>
@@ -622,7 +622,7 @@ function UnitPanel({ id, onChange, onDeleted }) {
     act('status', { status, expected: u.status, note: b.note, lead_id: leadIdOf(b.lead) || undefined })
   }
   const where = label(u, p.kind)
-  const share = `${p.name}${where ? ' · ' + where : ''} · ${u.unit_type} #${u.unit_no}\n${u.size} ${u.uom}${u.premiums.length ? ' · ' + u.premiums.join(', ') : ''}${u.price ? `\nPrice: PKR ${pkr(u.price.total)}` : ''}${u.down_payment ? `\nDown payment: PKR ${pkr(u.down_payment)}` : ''}`
+  const share = `${p.name}${where ? ' · ' + where : ''} · ${u.unit_type} #${u.unit_no}\n${u.size} ${u.uom}${u.premiums.length ? ' · ' + u.premiums.join(', ') : ''}${u.price ? `\nPrice: {CUR} ${pkr(u.price.total)}` : ''}${u.down_payment ? `\nDown payment: {CUR} ${pkr(u.down_payment)}` : ''}`
 
   return (
     <div className="card unit-panel">
@@ -636,11 +636,11 @@ function UnitPanel({ id, onChange, onDeleted }) {
       <div className="inset left">
         {u.price ? (
           <>
-            {!u.price.override && <div className="line"><span>Base</span><b>PKR {pkr(u.price.base)}</b></div>}
-            {u.price.premium > 0 && <div className="line"><span>Premiums ({u.premiums.join(', ')})</span><b>PKR {pkr(u.price.premium)}</b></div>}
-            <div className="line total"><span>Total{u.price.override && ' (plot price)'}</span><b>PKR {pkr(u.price.total)}</b></div>
-            {u.down_payment && <div className="line"><span>Down payment</span><b>PKR {pkr(u.down_payment)}</b></div>}
-            {u.down_payment && <div className="line"><span>Balance after down payment</span><b>PKR {pkr(u.price.total - u.down_payment)}</b></div>}
+            {!u.price.override && <div className="line"><span>Base</span><b>{CUR} {pkr(u.price.base)}</b></div>}
+            {u.price.premium > 0 && <div className="line"><span>Premiums ({u.premiums.join(', ')})</span><b>{CUR} {pkr(u.price.premium)}</b></div>}
+            <div className="line total"><span>Total{u.price.override && ' (plot price)'}</span><b>{CUR} {pkr(u.price.total)}</b></div>
+            {u.down_payment && <div className="line"><span>Down payment</span><b>{CUR} {pkr(u.down_payment)}</b></div>}
+            {u.down_payment && <div className="line"><span>Balance after down payment</span><b>{CUR} {pkr(u.price.total - u.down_payment)}</b></div>}
           </>
         ) : <span className="muted">No price list for {u.unit_type} yet.</span>}
       </div>
@@ -653,7 +653,7 @@ function UnitPanel({ id, onChange, onDeleted }) {
         <div className="allotted">
           <small>Allotted · {allotment.allotment_no}</small>
           <b>{u.lead_name}</b>
-          <span>PKR {pkr(allotment.price)} · {allotment.sale_date}</span>
+          <span>{CUR} {pkr(allotment.price)} · {allotment.sale_date}</span>
           <a href={'#/allotments/' + allotment.id}>Allotment letter →</a>
           <a href={'#/ledger/' + allotment.id}>Payments ledger →</a>
         </div>
@@ -788,13 +788,13 @@ function AddPlot({ p, units, prices, map, onAdded, mapRef, onLinked, label: butt
           <label>Size *<input name="size" type="number" step="0.01" min="0.01" required value={cat.size} onChange={e => setCat({ ...cat, size: e.target.value })} /></label>
           <label>Unit<Select name="uom" value={cat.uom} onChange={e => setCat({ ...cat, uom: e.target.value })} options={UOMS} blank={null} /></label>
           {m.can('edit_pricing') && <>
-            <label>Price (PKR)<input name="price_override" type="number" min="1" placeholder={listPrice ? `empty = list ${pkr(listPrice)}` : 'e.g. 5000000'} /></label>
-            <label>Down payment (PKR)<input name="down_payment" type="number" min="1" placeholder="e.g. 1000000" /></label>
+            <label>Price ({CUR})<input name="price_override" type="number" min="1" placeholder={listPrice ? `empty = list ${pkr(listPrice)}` : 'e.g. 5000000'} /></label>
+            <label>Down payment ({CUR})<input name="down_payment" type="number" min="1" placeholder="e.g. 1000000" /></label>
           </>}
           <label>Facing<input name="facing" placeholder="e.g. North" /></label>
           <label>Dimensions<input name="dimensions" placeholder="e.g. 25 x 45" /></label>
           {p.premiums.length > 0 && <div className="wide row">{p.premiums.map(x => (
-            <label key={x.name} className="check"><input type="checkbox" name={'prem.' + x.name} /> {x.name} ({x.type === 'pct' ? x.value + '%' : 'PKR ' + pkr(x.value)})</label>
+            <label key={x.name} className="check"><input type="checkbox" name={'prem.' + x.name} /> {x.name} ({x.type === 'pct' ? x.value + '%' : `${CUR} ` + pkr(x.value)})</label>
           ))}</div>}
           {error && <p className="error wide">{error}</p>}
           {last && !error && <p className="ok wide">Added {last}.</p>}
@@ -833,10 +833,10 @@ function EditUnit({ u, p, onSaved }) {
         <label>Facing<input name="facing" defaultValue={u.facing} placeholder="North" /></label>
         <label className="wide">Features<input name="features" defaultValue={u.features} /></label>
         {p.premiums.length > 0 && <div className="wide row">{p.premiums.map(x => (
-          <label key={x.name} className="check"><input type="checkbox" name={'prem.' + x.name} defaultChecked={u.premiums.includes(x.name)} /> {x.name} ({x.type === 'pct' ? x.value + '%' : 'PKR ' + pkr(x.value)})</label>
+          <label key={x.name} className="check"><input type="checkbox" name={'prem.' + x.name} defaultChecked={u.premiums.includes(x.name)} /> {x.name} ({x.type === 'pct' ? x.value + '%' : `${CUR} ` + pkr(x.value)})</label>
         ))}</div>}
-        {m.can('edit_pricing') && <label>Plot price (PKR)<input name="price_override" type="number" min="1" defaultValue={u.price_override ?? ''} placeholder="empty = size's list price" /></label>}
-        {m.can('edit_pricing') && <label>Down payment (PKR)<input name="down_payment" type="number" min="1" defaultValue={u.down_payment ?? ''} /></label>}
+        {m.can('edit_pricing') && <label>Plot price ({CUR})<input name="price_override" type="number" min="1" defaultValue={u.price_override ?? ''} placeholder="empty = size's list price" /></label>}
+        {m.can('edit_pricing') && <label>Down payment ({CUR})<input name="down_payment" type="number" min="1" defaultValue={u.down_payment ?? ''} /></label>}
         {error && <p className="error wide">{error}</p>}
         <div className="wide"><button disabled={busy}>Save unit</button></div>
       </form>
@@ -916,10 +916,10 @@ function Sizes({ project: p, prices, units, reload }) {
               return [
                 <tr key={k}>
                   <td><b>{sizeName(r)}</b>{pending > 0 && <small className="warn"><br />{pending} need plot numbers</small>}</td>
-                  <td>{each ? <>PKR {pkr(each.base)}{rate.per !== 'plot' && <small className="muted"><br />at {pkr(rate.rate)} / {rate.per}</small>}</> : <span className="muted">not set</span>}</td>
+                  <td>{each ? <>{CUR} {pkr(each.base)}{rate.per !== 'plot' && <small className="muted"><br />at {pkr(rate.rate)} / {rate.per}</small>}</> : <span className="muted">not set</span>}</td>
                   <td><b>{r.units.length}</b></td>
                   {COLS.map(c => <td key={c}>{count(r.units, c) || <span className="muted">0</span>}</td>)}
-                  <td>PKR {pkr(value(r.units.filter(u => u.status === 'Available')))}</td>
+                  <td>{CUR} {pkr(value(r.units.filter(u => u.status === 'Available')))}</td>
                   <td className="row nowrap">
                     {m.can('edit_pricing') && <button className="ghost" onClick={() => toggle(k + '|price')}>Change price</button>}
                     {m.can('manage_inventory') && <button className="ghost" onClick={() => toggle(k + '|add')}>Add plots</button>}
@@ -938,13 +938,13 @@ function Sizes({ project: p, prices, units, reload }) {
               ]
             })}
             {noSize > 0 && <tr><td colSpan={COLS.length + 5} className="muted">{noSize} units have no size yet. Set it with “Edit unit” on the Inventory tab.</td></tr>}
-            {!rows.length && <tr><td colSpan={COLS.length + 5} className="muted">No sizes yet. Add one below, e.g. 5 Marla plot, PKR 50 Lac, 200 plots.</td></tr>}
+            {!rows.length && <tr><td colSpan={COLS.length + 5} className="muted">No sizes yet. Add one below, e.g. 5 Marla plot, {CUR} 50 Lac, 200 plots.</td></tr>}
           </tbody>
           {rows.length > 0 && (
             <tfoot><tr>
               <td><b>Total</b></td><td></td><td><b>{units.length}</b></td>
               {COLS.map(c => <td key={c}><b>{count(units, c)}</b></td>)}
-              <td><b>PKR {pkr(value(units.filter(u => u.status === 'Available')))}</b><small className="muted"><br />all units PKR {pkr(value(units))}</small></td><td></td>
+              <td><b>{CUR} {pkr(value(units.filter(u => u.status === 'Available')))}</b><small className="muted"><br />all units {CUR} {pkr(value(units))}</small></td><td></td>
             </tr></tfoot>
           )}
         </table>
@@ -959,7 +959,7 @@ function Sizes({ project: p, prices, units, reload }) {
             <tbody>{prices.map(x => (
               <tr key={x.id}>
                 <td><b>{x.per === 'plot' ? sizeName(x) : `All ${x.unit_type} sizes`}</b>{x.note && <small className="muted"><br />{x.note}</small>}</td>
-                <td className="nowrap">PKR {pkr(x.rate)} / {x.per}</td><td className="nowrap">{x.effective_from.slice(0, 10)}</td><td>{x.created_by_name || '—'}</td>
+                <td className="nowrap">{CUR} {pkr(x.rate)} / {x.per}</td><td className="nowrap">{x.effective_from.slice(0, 10)}</td><td>{x.created_by_name || '—'}</td>
                 <td>{current.has(x.id) ? <span className="status s-booked">current</span> : x.effective_from > today ? <span className="status s-visit-scheduled">scheduled</span> : <span className="muted">past</span>}</td>
               </tr>
             ))}</tbody>
@@ -987,7 +987,7 @@ function AddSize({ p, reload }) {
       <label>Type<Select name="unit_type" options={m.settings.property_types} defaultValue={p.kind === 'building' ? 'Apartment' : 'Plot'} blank={null} /></label>
       <label>Size *<input name="size" type="number" step="0.01" min="0.01" required placeholder="5" /></label>
       <label>Unit<Select name="uom" options={UOMS} defaultValue={p.kind === 'building' ? 'sqft' : 'marla'} blank={null} /></label>
-      {m.can('edit_pricing') && <label>Price per plot (PKR)<input name="price" type="number" min="1" placeholder="5000000" /></label>}
+      {m.can('edit_pricing') && <label>Price per plot ({CUR})<input name="price" type="number" min="1" placeholder="5000000" /></label>}
       <label>Block<input name="block" placeholder="e.g. A (optional)" /></label>
       <label>Plot numbers<input name="numbers" placeholder="e.g. 1-50, 55, 60-62" /></label>
       <label>…or number of plots<input name="count" type="number" min="0" max="5000" placeholder="200 (numbered later)" /></label>
@@ -1009,7 +1009,7 @@ function PriceForm({ p, cat, done }) {
   return (
     <form className="row" onSubmit={submit}>
       <b>New price for {sizeName(cat)}</b>
-      <input name="rate" type="number" min="1" placeholder="Price per plot (PKR)" required autoFocus />
+      <input name="rate" type="number" min="1" placeholder={`Price per plot (${CUR})`} required autoFocus />
       <input name="effective_from" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required aria-label="Effective from" />
       <input name="note" placeholder="Note (optional)" />
       <button disabled={busy}>Save price</button>
@@ -1097,7 +1097,7 @@ function RateForm({ p, units, reload }) {
       <summary><b>Rate per marla / sq ft for all sizes</b></summary>
       <form className="grid" onSubmit={submit}>
         <label>Type<Select name="unit_type" options={[...new Set([...units.map(u => u.unit_type), ...m.settings.property_types])]} required /></label>
-        <label>Rate (PKR)<input name="rate" type="number" min="1" required /></label>
+        <label>Rate ({CUR})<input name="rate" type="number" min="1" required /></label>
         <label>Per<Select name="per" options={UOMS} blank={null} /></label>
         <label>Effective from<input name="effective_from" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
         {error && <p className="error wide">{error}</p>}
@@ -1134,11 +1134,11 @@ function Setup({ project: p, reload }) {
       <label className="wide">Notes<textarea name="notes" rows="2" defaultValue={p.notes} /></label>
       <div className="wide">
         <h3>Premium factors</h3>
-        <p className="muted">Added on top of the base price for units that have them, e.g. Corner +10%, Park facing +PKR 5 Lac.</p>
+        <p className="muted">Added on top of the base price for units that have them, e.g. Corner +10%, Park facing +{CUR} 5 Lac.</p>
         {prem.map((x, i) => (
           <div key={i} className="row prem">
             <input placeholder="Name (e.g. Corner)" value={x.name} onChange={edit(i, 'name')} />
-            <Select value={x.type} onChange={edit(i, 'type')} options={[['pct', '% of base'], ['fixed', 'Fixed PKR']]} blank={null} />
+            <Select value={x.type} onChange={edit(i, 'type')} options={[['pct', '% of base'], ['fixed', `Fixed ${CUR}`]]} blank={null} />
             <input type="number" min="0" step="0.01" value={x.value} onChange={edit(i, 'value')} aria-label="Value" />
             <button type="button" className="ghost" onClick={() => setPrem(prem.filter((_, j) => j !== i))}>Remove</button>
           </div>
@@ -1168,7 +1168,7 @@ function Allotments({ project: p, onChange }) {
     <div className="card scroll">
       <div className="row between">
         <h3>Allotments <span className="count">{active.length}</span></h3>
-        <small className="muted">Total sold value PKR {pkr(active.reduce((s, a) => s + a.price, 0))}</small>
+        <small className="muted">Total sold value {CUR} {pkr(active.reduce((s, a) => s + a.price, 0))}</small>
       </div>
       {error && <p className="error">{error}</p>}
       <table>
@@ -1179,7 +1179,7 @@ function Allotments({ project: p, onChange }) {
               <td><b>{a.allotment_no}</b></td>
               <td>{label(a, p.kind) || '—'} #{a.unit_no}<small className="muted"><br />{sizeName(a)}</small></td>
               <td><a href={'#/leads/' + a.lead_id}>{a.client}</a><small className="muted"><br />{phone(a.phone)}</small></td>
-              <td className="nowrap">PKR {pkr(a.price)}{a.list_price > a.price && <small className="warn"><br />{pkr(a.list_price - a.price)} below list</small>}</td>
+              <td className="nowrap">{CUR} {pkr(a.price)}{a.list_price > a.price && <small className="warn"><br />{pkr(a.list_price - a.price)} below list</small>}</td>
               <td className="nowrap">{a.sale_date}</td>
               <td>{a.status === 'active' ? <span className={'status ' + cls(a.sale_status)}>{a.sale_status}</span> : <span className="status u-cancelled" title={a.cancel_note}>Cancelled</span>}</td>
               <td className="row nowrap">
@@ -1225,8 +1225,8 @@ export function AllotmentLetter({ id }) {
           <tr><th>{a.kind === 'building' ? 'Unit' : 'Plot'} No.</th><td>{a.unit_no}</td></tr>
           <tr><th>Size</th><td>{a.size ? `${+a.size} ${a.uom}${sqft && a.uom !== 'sqft' ? ` (${sqft.toLocaleString()} sq ft)` : ''}` : '—'}</td></tr>
           <tr><th>Type</th><td>{a.unit_type}, {a.category}</td></tr>
-          <tr><th>Price</th><td>PKR {Number(a.price).toLocaleString('en-PK')}</td></tr>
-          {a.down_payment && <tr><th>Down payment</th><td>PKR {Number(a.down_payment).toLocaleString('en-PK')}<br /><small>Balance PKR {Number(a.price - a.down_payment).toLocaleString('en-PK')}</small></td></tr>}
+          <tr><th>Price</th><td>{CUR} {Number(a.price).toLocaleString('en-PK')}</td></tr>
+          {a.down_payment && <tr><th>Down payment</th><td>{CUR} {Number(a.down_payment).toLocaleString('en-PK')}<br /><small>Balance {CUR} {Number(a.price - a.down_payment).toLocaleString('en-PK')}</small></td></tr>}
           <tr><th>Allottee</th><td>{a.client}<br /><small>{phone(a.phone)}{a.email && ` · ${a.email}`}</small></td></tr>
         </tbody></table>
         {a.note && <p><small>Note: {a.note}</small></p>}

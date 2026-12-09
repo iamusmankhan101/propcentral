@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, CUR } from './api.js'
 import { Select, When } from './Leads.jsx'
 import { PLANS, MODULES, parseModules, limitLine } from '../shared/plans.js'
 import Icon from './Icon.jsx'
@@ -222,7 +222,7 @@ export function Users() {
 }
 
 const PERIODS = [['day', 'Daily'], ['week', '7 days'], ['month', 'Month']]
-const fmtMoney = n => `PKR ${Number(n || 0).toLocaleString('en-PK')}`
+const fmtMoney = n => `${CUR} ${Number(n || 0).toLocaleString('en-PK')}`
 const fmtMin = n => (n == null ? '—' : n < 60 ? `${n} min` : `${Math.floor(n / 60)}h ${n % 60}m`)
 // [key, heading, format, summed in the totals row]
 const PERF_COLS = [
@@ -373,7 +373,7 @@ export function Settings({ query = '' }) {
       <div className="settings-body">
         <a className="settings-back" href="#/settings">‹ Settings</a>
         <h2>{title}</h2>
-        {tab === 'profile' && <><Profile />{m.can('settings') && <><h3 className="settings-subhead">Company details</h3><BrandSettings /></>}</>}
+        {tab === 'profile' && <><Profile />{m.can('settings') && <><h3 className="settings-subhead">Company details</h3><CurrencySetting /><BrandSettings /></>}</>}
         {tab === 'security' && <Security />}
         {tab === 'facebook' && <Facebook />}
         {tab === 'website' && <WebsiteForms />}
@@ -392,6 +392,23 @@ export function Settings({ query = '' }) {
         </>}
       </div>
     </section>
+  )
+}
+
+const CURRENCIES = [['PKR', 'PKR · Pakistani rupee'], ['AED', 'AED · UAE dirham'], ['SAR', 'SAR · Saudi riyal'], ['QAR', 'QAR · Qatari riyal'], ['OMR', 'OMR · Omani rial'], ['KWD', 'KWD · Kuwaiti dinar'], ['BHD', 'BHD · Bahraini dinar'], ['USD', 'USD · US dollar'], ['GBP', 'GBP · British pound'], ['EUR', 'EUR · Euro'], ['INR', 'INR · Indian rupee'], ['BDT', 'BDT · Bangladeshi taka'], ['CAD', 'CAD · Canadian dollar'], ['AUD', 'AUD · Australian dollar'], ['TRY', 'TRY · Turkish lira'], ['MYR', 'MYR · Malaysian ringgit']]
+
+// company currency: a label on every amount; amounts themselves are not converted
+function CurrencySetting() {
+  const m = useMeta()
+  const { run, error, busy } = useAction()
+  const [ok, setOk] = useState(false)
+  const save = e => run(async () => { await api('/currency', { method: 'PUT', body: { currency: e.target.value } }); setOk(true); m.reloadMeta() })
+  return (
+    <div className="card">
+      <label>Currency<Select value={m.currency || 'PKR'} onChange={save} options={CURRENCIES} blank={null} disabled={busy} /></label>
+      <small className="muted">Shown on every price, payment and report. Existing amounts are not converted.</small>
+      {ok && <small className="ok"> Saved.</small>}{error && <p className="error">{error}</p>}
+    </div>
   )
 }
 

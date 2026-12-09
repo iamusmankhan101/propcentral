@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useApi, fmt, pkr } from './api.js'
+import { useApi, fmt, pkr, CUR } from './api.js'
 import { toCsv } from '../server/lib.js'
 
 const today = () => new Date().toLocaleDateString('en-CA')
@@ -153,7 +153,7 @@ function AgentDetail({ id, qs, period }) {
         <div className="card scroll">
           <h3>Bookings</h3>
           <table><tbody>{d.bookings.map(b => (
-            <tr key={b.id}><td><a href={'#/ledger/' + b.id}>{b.allotment_no}</a></td><td>{b.sale_date}</td><td>{b.client}</td><td>{b.project} {b.block} #{b.unit_no}</td><td className="nowrap">PKR {pkr(b.price)}</td></tr>
+            <tr key={b.id}><td><a href={'#/ledger/' + b.id}>{b.allotment_no}</a></td><td>{b.sale_date}</td><td>{b.client}</td><td>{b.project} {b.block} #{b.unit_no}</td><td className="nowrap">{CUR} {pkr(b.price)}</td></tr>
           ))}</tbody></table>
         </div>
       )}

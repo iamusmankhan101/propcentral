@@ -15,6 +15,7 @@ export async function api(path, { method, body } = {}) {
   })
   if (r.status === 401 && path !== '/login') dispatchEvent(new Event('signed-out')) // App shows the sign-in screen
   const d = r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text()
+  if (typeof d?.currency === 'string') setCurrency(d.currency) // /meta and public pages carry the company currency
   if (!r.ok) {
     const serverMessage = typeof d === 'object' ? d.error || r.statusText : d || r.statusText
     const message = path === '/login' && r.status === 401
@@ -62,7 +63,10 @@ export const fmtParts = d => (d ? [
   new Date(d).toLocaleTimeString('en-PK', { hour: 'numeric', minute: '2-digit' }),
 ] : ['—', ''])
 export const toIso = v => (v ? new Date(v).toISOString() : null) // datetime-local is local time -> UTC ISO
-export const pkr = n => (n == null || n === '' ? '—' : n >= 1e7 ? (n / 1e7).toFixed(2) + ' Cr' : n >= 1e5 ? (n / 1e5).toFixed(2) + ' Lac' : Number(n).toLocaleString('en-PK'))
+// company currency, set from /meta (or a public page's payload); Lac/Cr shorthand only for PKR
+export let CUR = 'PKR'
+export const setCurrency = c => { if (c) CUR = c }
+export const pkr = n => (n == null || n === '' ? '—' : CUR !== 'PKR' ? Number(n).toLocaleString('en') : n >= 1e7 ? (n / 1e7).toFixed(2) + ' Cr' : n >= 1e5 ? (n / 1e5).toFixed(2) + ' Lac' : Number(n).toLocaleString('en-PK'))
 export const phone = p => (/^92\d{10}$/.test(p || '') ? `+92 ${p.slice(2, 5)} ${p.slice(5)}` : p)
 export const go = path => { location.hash = path }
 

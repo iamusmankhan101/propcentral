@@ -44,7 +44,7 @@ export function shareMessage(name, it, link) {
 }
 const digits = p => String(p || '').replace(/\D/g, '')
 
-export function registerSharesPublic({ app, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf, waNumberOf }) {
+export function registerSharesPublic({ app, currencyOf, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf, waNumberOf }) {
   const shareOf = token => (/^[\w-]{16,40}$/.test(token) ? one('SELECT * FROM property_shares WHERE token=?', token) : null)
 
   app.get('/api/public/s/:token', (req, res) => {
@@ -83,7 +83,7 @@ export function registerSharesPublic({ app, one, all, run, now, err, notify, add
       ...item, ref: s.token.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase(),
       available: full.status === 'Available' && s.expires_at > Date.now(),
       agent: { name: agent.name || null, phone: agent.phone || null },
-      whatsapp: digits(agent.phone) || digits(waNumberOf(s.company_id)) || null,
+      whatsapp: digits(agent.phone) || digits(waNumberOf(s.company_id)) || null, currency: currencyOf(s.company_id),
     })
   })
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 import { LeadPicker, leadIdOf } from './Projects.jsx'
 import { Letterhead, brandName } from './Brand.jsx'
@@ -8,7 +8,7 @@ const STATUS_CLS = { Paid: 'u-available', Partial: 'u-on-hold', Overdue: 'u-sold
 const KIND = { payment: 'Payment', refund: 'Refund', transfer: 'Transfer' }
 const today = () => new Date().toLocaleDateString('en-CA') // local YYYY-MM-DD
 const where = a => [a.phase, a.block, a.street].filter(Boolean).join(' / ') + ' #' + a.unit_no
-const rs = n => 'PKR ' + Number(n).toLocaleString('en-PK')
+const rs = n => `${CUR} ` + Number(n).toLocaleString('en-PK')
 
 // Customer ledger for one allotment: plan, every receipt, balance, overdue; accounts record payments here
 export function Ledger({ id }) {
@@ -175,7 +175,7 @@ function PaymentForm({ a, methods, paid, reload }) {
         {a.status === 'active' && <button type="button" className={kind === 'payment' ? 'on' : ''} onClick={() => setKind('payment')}>Payment</button>}
         <button type="button" className={kind === 'refund' ? 'on' : ''} onClick={() => setKind('refund')} disabled={!paid}>Refund</button>
       </div>
-      <label>Amount (PKR) *<input name="amount" type="number" min="1" required placeholder={kind === 'refund' ? `up to ${pkr(paid)}` : `balance ${pkr(a.price - paid)}`} /></label>
+      <label>Amount ({CUR}) *<input name="amount" type="number" min="1" required placeholder={kind === 'refund' ? `up to ${pkr(paid)}` : `balance ${pkr(a.price - paid)}`} /></label>
       <label>Date *<input name="paid_on" type="date" max={today()} defaultValue={today()} required /></label>
       <label>Method *<Select name="method" options={methods} required /></label>
       <label>Cheque / transaction no.<input name="ref" /></label>
@@ -193,7 +193,7 @@ function PlanForm({ a, open, reload }) {
     <details className="card" open={open}>
       <summary><h3>{open ? 'Set payment plan' : 'Change payment plan'}</h3></summary>
       <form className="grid" onSubmit={submit}>
-        <label>Down payment (PKR)<input name="down" type="number" min="0" max={a.price} defaultValue={a.down_payment || ''} /></label>
+        <label>Down payment ({CUR})<input name="down" type="number" min="0" max={a.price} defaultValue={a.down_payment || ''} /></label>
         <label>Installments<input name="count" type="number" min="0" max="360" defaultValue="36" /></label>
         <label>Every<Select name="every" options={[[1, 'Month'], [3, 'Quarter'], [6, '6 months'], [12, 'Year']]} blank={null} /></label>
         <label>Starts<input name="start" type="date" defaultValue={a.sale_date} required /></label>
@@ -232,7 +232,7 @@ function TransferForm({ a, methods, reload }) {
           <input name="cnic" placeholder="CNIC" pattern="\d{5}-?\d{7}-?\d" />
         </>}
         <div className="row">
-          <input name="fee" type="number" min="0" placeholder="Transfer fee (PKR)" />
+          <input name="fee" type="number" min="0" placeholder={`Transfer fee (${CUR})`} />
           <Select name="method" options={methods} blank="Fee paid by…" />
         </div>
         <div className="row">

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, pkr } from './api.js'
+import { api, useApi, useMeta, useAction, formData, pkr, CUR } from './api.js'
 
 const thisMonth = () => new Date().toLocaleDateString('en-CA').slice(0, 7)
 const pct = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '—')
@@ -70,7 +70,7 @@ function CommissionList({ manage }) {
     if (ref !== null) run(async () => { await api(`/commissions/${c.id}/pay`, { body: { paid_on: new Date().toLocaleDateString('en-CA'), ref } }); reload() })
   }
   const adjust = c => {
-    const amount = prompt(`New commission amount for ${c.party} (now PKR ${c.amount.toLocaleString('en-PK')}):`, c.amount)
+    const amount = prompt(`New commission amount for ${c.party} (now ${CUR} ${c.amount.toLocaleString('en-PK')}):`, c.amount)
     const note = amount !== null && prompt('Reason for the change:')
     if (note?.trim()) run(async () => { await api('/commissions/' + c.id, { method: 'PATCH', body: { amount, note } }); reload() })
   }
@@ -86,7 +86,7 @@ function CommissionList({ manage }) {
     <div className="card scroll">
       <div className="row between">
         <h3>Commissions</h3>
-        <small className="muted">Pending PKR {pkr(total('pending'))} · Paid PKR {pkr(total('paid'))}</small>
+        <small className="muted">Pending {CUR} {pkr(total('pending'))} · Paid {CUR} {pkr(total('paid'))}</small>
       </div>
       <div className="seg small">
         {['pending', 'paid', 'cancelled', 'all'].map(k => <button key={k} className={show === k ? 'on' : ''} onClick={() => setShow(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}

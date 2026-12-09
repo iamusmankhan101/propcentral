@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone, toIso } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone, toIso, CUR } from './api.js'
 import { parseCsv, parseLeadText } from '../server/lib.js'
 import * as XLSX from 'xlsx'
 
@@ -308,8 +308,8 @@ export function LeadFields({ lead = {} }) {
       <label>Project / society<input name="project" list="project-list" defaultValue={lead.project} /></label>
       <datalist id="project-list">{s.projects.map(p => <option key={p} value={p} />)}</datalist>
       <label>Preferred locations<input name="locations" defaultValue={lead.locations} /></label>
-      <label>Budget min (PKR)<input name="budget_min" type="number" min="0" defaultValue={lead.budget_min} /></label>
-      <label>Budget max (PKR)<input name="budget_max" type="number" min="0" defaultValue={lead.budget_max} /></label>
+      <label>Budget min ({CUR})<input name="budget_min" type="number" min="0" defaultValue={lead.budget_min} /></label>
+      <label>Budget max ({CUR})<input name="budget_max" type="number" min="0" defaultValue={lead.budget_max} /></label>
       <label>Payment<Select name="payment_pref" options={['cash', 'installment']} defaultValue={lead.payment_pref} /></label>
       {dealers.length > 0 && <label>Dealer<Select name="dealer_id" options={dealers.filter(d => d.active || d.id === lead.dealer_id).map(d => [d.id, d.name + (d.company ? ` · ${d.company}` : '')])} defaultValue={lead.dealer_id ?? ''} blank="No dealer (direct)" /></label>}
       <label>Tags<input name="tags" defaultValue={lead.tags} placeholder="comma separated" /></label>

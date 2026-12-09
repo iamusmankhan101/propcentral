@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, pkr, phone, shrinkImage } from './api.js'
+import { api, useApi, useMeta, useAction, formData, pkr, phone, shrinkImage, CUR } from './api.js'
 import { Letterhead } from './Brand.jsx'
 
 const DOCS = [['buyer_cnic_front', 'Applicant CNIC (front)'], ['buyer_cnic_back', 'Applicant CNIC (back)'], ['nominee_cnic_front', 'Nominee CNIC (front)'], ['nominee_cnic_back', 'Nominee CNIC (back)']]
-const rs = n => 'PKR ' + Number(n).toLocaleString('en-PK')
+const rs = n => `${CUR} ` + Number(n).toLocaleString('en-PK')
 
 // Printable booking application: applicant, nominee, plot, payment plan and CNIC copies
 export default function BookingForm({ id }) {

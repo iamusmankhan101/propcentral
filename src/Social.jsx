@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, useApi, useMeta, useAction, fmt, pkr } from './api.js'
+import { api, useApi, useMeta, useAction, fmt, pkr, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 import { postChecks } from '../server/social.js'
 
@@ -194,7 +194,7 @@ function Composer({ post, onClose, onDone }) {
           {live && <div className="wide inset left facts">
             <small className="muted">Facts used in the post</small>
             <div>{live.project}{live.city ? ', ' + live.city : ''} · {live.label} · {[live.size && `${+live.size} ${live.uom}`, live.unit_type, live.facing && live.facing + ' facing', ...live.features].filter(Boolean).join(' · ')}</div>
-            <div>Live price: <b>{live.price ? 'PKR ' + pkr(live.price) : '—'}</b> · Status: <b>{live.status}</b></div>
+            <div>Live price: <b>{live.price ? `${CUR} ` + pkr(live.price) : '—'}</b> · Status: <b>{live.status}</b></div>
           </div>}
           <label>Post type<Select value={f.type} onChange={e => { set('type', e.target.value); regenerate(e.target.value) }} options={TYPES} blank={null} disabled={!editable} /></label>
           <label>Language<Select value={f.language} onChange={e => { set('language', e.target.value); regenerate(undefined, e.target.value) }} options={LANGS} blank={null} disabled={!editable} /></label>

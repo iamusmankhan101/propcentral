@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone } from './api.js'
+import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 import { inPolygon, areasAt, fitTransform, fitCorners } from '../server/lib.js'
 const PropertyMap = lazy(() => import('./PropertyMap.jsx')) // map library loads only on this page
@@ -11,7 +11,7 @@ const KINDS = ['House', 'Upper portion', 'Lower portion', 'Apartment', 'Plot', '
 const UOMS = ['marla', 'kanal', 'sqft', 'sqyd']
 const STATUSES = ['Let', 'Ending', 'Ending soon', 'Rent overdue', 'Vacant']
 const today = () => new Date().toLocaleDateString('en-CA')
-const rs = n => 'PKR ' + Number(n || 0).toLocaleString('en-PK')
+const rs = n => `${CUR} ` + Number(n || 0).toLocaleString('en-PK')
 const prefix = (word, v) => v && (new RegExp('^' + word, 'i').test(v) ? v : `${word} ${v}`) // "6" → "Phase 6", "Phase 6" stays
 export const propLabel = p => p.title || [p.society, prefix('Phase', p.phase), prefix('Block', p.block), p.number && `#${p.number}`].filter(Boolean).join(' · ') || `Property ${p.id}`
 const Dot = ({ s }) => <span className="status-dot" style={{ background: STATUS_COLOR[s] }} title={s} />
@@ -192,7 +192,7 @@ function AreaResults({ ring, rows, insights, onPick, onClear }) {
   const partner = (insights || []).filter(a => inPolygon(a.center, ring)).flatMap(a => a.listings.map(l => ({ ...l, areaName: a.name })))
   const [picked, setPicked] = useState({})
   const line = x => x.kind === 'mine' ? `${propLabel(x.p)} · ${x.p.kind}${x.p.size ? ` · ${+x.p.size} ${x.p.uom}` : ''}`
-    : `${x.l.title || x.l.property_type} · ${x.l.areaName}${x.l.size ? ` · ${+x.l.size} ${x.l.uom || ''}` : ''}${x.l.bedrooms ? ` · ${x.l.bedrooms} bed` : ''} · PKR ${pkr(x.l.price)}${x.l.purpose === 'Rent' ? '/month' : ''} (${x.l.purpose.toLowerCase()})`
+    : `${x.l.title || x.l.property_type} · ${x.l.areaName}${x.l.size ? ` · ${+x.l.size} ${x.l.uom || ''}` : ''}${x.l.bedrooms ? ` · ${x.l.bedrooms} bed` : ''} · ${CUR} ${pkr(x.l.price)}${x.l.purpose === 'Rent' ? '/month' : ''} (${x.l.purpose.toLowerCase()})`
   const items = [...mine.map(p => ({ key: 'p' + p.id, kind: 'mine', p })), ...partner.map(l => ({ key: 'l' + l.id, kind: 'partner', l }))]
   const chosen = items.filter(x => picked[x.key])
   const text = 'Properties for you:\n\n' + chosen.map((x, i) => `${i + 1}. ${line(x)}`).join('\n') + '\n\nReply with the numbers you want to see and we will plan the visit.'
@@ -527,10 +527,10 @@ function NewLease({ p, reload }) {
       <label>Tenant name *<input name="tenant_name" required /></label>
       <label>Tenant phone *<input name="tenant_phone" required /></label>
       <label>Tenant CNIC<input name="tenant_cnic" pattern="\d{5}-?\d{7}-?\d" /></label>
-      <label>Monthly rent (PKR) *<input name="rent" type="number" min="1" required /></label>
+      <label>Monthly rent ({CUR}) *<input name="rent" type="number" min="1" required /></label>
       <label>Start *<input name="start_date" type="date" defaultValue={today()} required /></label>
       <label>End *<input name="end_date" type="date" required /></label>
-      <label>Security deposit (PKR)<input name="deposit" type="number" min="0" /></label>
+      <label>Security deposit ({CUR})<input name="deposit" type="number" min="0" /></label>
       <label>Yearly increase %<input name="increase_pct" type="number" min="0" max="100" step="0.5" defaultValue="10" /></label>
       <label>Police registration no.<input name="police_reg_no" placeholder="Tenant registration (Punjab)" /></label>
       <label>Agreement no.<input name="agreement_no" /></label>
@@ -603,7 +603,7 @@ function Payments({ d, reload }) {
       {d.lease && d.can_money && (
         <form className="row" onSubmit={record}>
           <Select name="kind" options={Object.entries(KIND_LABEL)} blank={null} />
-          <input name="amount" type="number" min="1" placeholder="Amount (PKR)" required style={{ width: 140 }} />
+          <input name="amount" type="number" min="1" placeholder={`Amount (${CUR})`} required style={{ width: 140 }} />
           <input name="paid_on" type="date" max={today()} defaultValue={today()} required aria-label="Date" />
           <Select name="method" options={d.methods} required blank="Method…" />
           <input name="ref" placeholder="Ref / cheque no." style={{ width: 140 }} />
@@ -631,7 +631,7 @@ function Maintenance({ d, reload }) {
   const { run, error, busy } = useAction()
   const add = e => { const form = e.target, b = formData(e); run(async () => { await api(`/properties/${d.property.id}/maintenance`, { body: b }); form.reset(); reload() }) }
   const update = (m, body) => run(async () => { await api('/maintenance/' + m.id, { method: 'PATCH', body }); reload() })
-  const done = m => { const cost = prompt(`Mark “${m.title}” done. Final cost (PKR)?`, m.cost || ''); if (cost !== null) update(m, { status: 'Done', cost: +cost || null }) }
+  const done = m => { const cost = prompt(`Mark “${m.title}” done. Final cost (${CUR})?`, m.cost || ''); if (cost !== null) update(m, { status: 'Done', cost: +cost || null }) }
   return (
     <div className="card">
       <h3>Maintenance <span className="count">{d.maintenance.filter(m => m.status !== 'Done').length} open</span></h3>

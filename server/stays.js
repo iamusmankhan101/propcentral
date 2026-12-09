@@ -44,7 +44,7 @@ function helpers({ one, all, err }) {
 }
 
 // Public: the guest page and the calendar feed (no login). Registered before the login check.
-export function registerStaysPublic({ app, crypto, one, all, run, tx, now, err, notify, overLimit, contactFor, companyOfUserId }) {
+export function registerStaysPublic({ app, currencyOf, crypto, one, all, run, tx, now, err, notify, overLimit, contactFor, companyOfUserId }) {
   const { assertFree, busy } = helpers({ one, all, err })
   const byToken = token => {
     const c = /^[a-f0-9]{24,64}$/.test(token || '') && one(`SELECT s.*, p.title, p.kind, p.society, p.phase, p.block, p.number, p.city, p.bedrooms, p.agent_id, p.created_by
@@ -55,7 +55,7 @@ export function registerStaysPublic({ app, crypto, one, all, run, tx, now, err, 
   const title = c => c.title || [c.society, c.phase && 'Phase ' + c.phase, c.block && 'Block ' + c.block, c.number && '#' + c.number].filter(Boolean).join(' · ') || 'Property'
   app.get('/api/public/stay/:token', (req, res) => {
     const c = byToken(req.params.token), today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10)
-    res.json({ title: title(c), kind: c.kind, city: c.city, bedrooms: c.bedrooms, description: c.description, nightly_rate: c.nightly_rate, cleaning_fee: c.cleaning_fee,
+    res.json({ currency: currencyOf(companyOfUserId(c.created_by)), title: title(c), kind: c.kind, city: c.city, bedrooms: c.bedrooms, description: c.description, nightly_rate: c.nightly_rate, cleaning_fee: c.cleaning_fee,
       max_guests: c.max_guests, min_nights: c.min_nights, booked: busy(c.property_id, today),
       photos: all(`SELECT token FROM media WHERE entity='property' AND entity_id=? AND kind='photo' ORDER BY id LIMIT 12`, c.property_id).map(m => '/api/files/' + m.token) })
   })

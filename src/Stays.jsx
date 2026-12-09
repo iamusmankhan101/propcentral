@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { api, useApi, useAction, formData } from './api.js'
+import { api, useApi, useAction, formData, CUR } from './api.js'
 
 // Short-term rentals (server/stays.js): nightly rate, bookings that never overlap, a public booking page and an iCal feed.
-const rs = n => 'PKR ' + Number(n || 0).toLocaleString('en-PK')
+const rs = n => `${CUR} ` + Number(n || 0).toLocaleString('en-PK')
 const todayStr = () => new Date().toLocaleDateString('en-CA')
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10)
 const nights = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5)
@@ -79,8 +79,8 @@ export function StaysCard({ propertyId }) {
         {d.can_edit && <div className="row"><button className="ghost" onClick={() => setEditRates(!editRates)}>{editRates ? 'Close' : 'Rates'}</button><button onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'New booking'}</button></div>}</div>
       {editRates && (
         <form className="grid" onSubmit={saveRates}>
-          <label>Nightly rate (PKR) *<input name="nightly_rate" type="number" min="1" defaultValue={c?.nightly_rate} required /></label>
-          <label>Cleaning fee (PKR)<input name="cleaning_fee" type="number" min="0" defaultValue={c?.cleaning_fee ?? 0} /></label>
+          <label>Nightly rate ({CUR}) *<input name="nightly_rate" type="number" min="1" defaultValue={c?.nightly_rate} required /></label>
+          <label>Cleaning fee ({CUR})<input name="cleaning_fee" type="number" min="0" defaultValue={c?.cleaning_fee ?? 0} /></label>
           <label>Max guests<input name="max_guests" type="number" min="1" defaultValue={c?.max_guests ?? ''} /></label>
           <label>Minimum nights<input name="min_nights" type="number" min="1" defaultValue={c?.min_nights ?? 1} /></label>
           <label className="wide">Description for guests<textarea name="description" rows="3" defaultValue={c?.description ?? ''} placeholder="Amenities, house rules, check-in time…" /></label>
@@ -108,7 +108,7 @@ export function StaysCard({ propertyId }) {
 }
 
 function StayRow({ s, set, canEdit, busy }) {
-  const pay = () => { const v = prompt(`Total received for this booking so far (PKR). Booking total ${rs(s.total)}.`, s.paid); if (v !== null && v !== '') set(s, { paid: +v }) }
+  const pay = () => { const v = prompt(`Total received for this booking so far (${CUR}). Booking total ${rs(s.total)}.`, s.paid); if (v !== null && v !== '') set(s, { paid: +v }) }
   const next = { pending: [['confirmed', 'Confirm'], ['cancelled', 'Decline']], confirmed: [['checked_in', 'Check in'], ['cancelled', 'Cancel']], checked_in: [['checked_out', 'Check out']], cancelled: [['confirmed', 'Restore']] }[s.status] || []
   return (
     <tr>
@@ -144,9 +144,9 @@ function NewStay({ propertyId, cfg, sources, busyNights, done }) {
       <label>Guest CNIC / passport<input name="guest_cnic" /></label>
       <label>Guests<input name="guests" type="number" min="1" max={cfg.max_guests || undefined} defaultValue="1" /></label>
       <label>Booked via<select name="source" defaultValue="Direct">{sources.map(s => <option key={s}>{s}</option>)}</select></label>
-      <label>Nightly rate (PKR)<input name="nightly_rate" type="number" min="1" defaultValue={cfg.nightly_rate} /></label>
-      <label>Cleaning fee (PKR)<input name="cleaning_fee" type="number" min="0" defaultValue={cfg.cleaning_fee} /></label>
-      <label>Received now (PKR)<input name="paid" type="number" min="0" defaultValue="0" /></label>
+      <label>Nightly rate ({CUR})<input name="nightly_rate" type="number" min="1" defaultValue={cfg.nightly_rate} /></label>
+      <label>Cleaning fee ({CUR})<input name="cleaning_fee" type="number" min="0" defaultValue={cfg.cleaning_fee} /></label>
+      <label>Received now ({CUR})<input name="paid" type="number" min="0" defaultValue="0" /></label>
       <label className="wide">Notes<input name="notes" /></label>
       {n > 0 && <p className="wide"><b>{n} night{n > 1 ? 's' : ''}</b> · about {rs(n * cfg.nightly_rate + (cfg.cleaning_fee || 0))} at the default rate</p>}
       {error && <p className="error wide">{error}</p>}

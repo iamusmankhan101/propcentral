@@ -1,9 +1,9 @@
-import { useApi, pkr } from './api.js'
+import { useApi, pkr, CUR } from './api.js'
 import { Receipt } from './Payments.jsx'
 import { Letterhead } from './Brand.jsx'
 
 const STATUS_CLS = { Paid: 'u-available', Partial: 'u-on-hold', Overdue: 'u-sold', Due: '' }
-const rs = n => 'PKR ' + Number(n).toLocaleString('en-PK')
+const rs = n => `${CUR} ` + Number(n).toLocaleString('en-PK')
 
 // Buyer's view, no login: opened from the link the company shares (/#/portal/<token>)
 export default function Portal({ token, receipt }) {

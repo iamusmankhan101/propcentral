@@ -430,9 +430,9 @@ function MobileAccount({ me, onLogout }) {
 // [path, label, icon, permission, placement]: "all" sits in the bar everywhere, "wide" only on
 // desktop, "more" lives behind the overflow button so the bar stays short
 const NAV = [
-  ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/pipeline', 'Pipeline', 'layers', null, 'all'], ['/listings', 'Listings', 'key', null, 'all'], ['/projects', 'Projects', 'building', null, 'wide'], ['/visits', 'Visits', 'visits', null, 'wide'],
+  ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/pipeline', 'Pipeline', 'layers', null, 'phone'], ['/listings', 'Listings', 'key', null, 'phone'], ['/projects', 'Projects', 'building', null, 'wide'], ['/visits', 'Visits', 'visits', null, 'wide'],
   ['/properties', 'Properties', 'map', null, 'wide'], ['/bookings', 'Bookings', 'calendar', null, 'more'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
-  ['/commissions', 'Sales & commissions', 'percent', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
+  ['/commissions', 'Sales & commissions', 'percent', null, 'more'], ['/listings', 'Listings', 'key', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
   ['/campaigns', 'Campaigns', 'inbox', null, 'more'], ['/social', 'Social', 'calendar', 'social', 'more'],
   ['/users', 'Users', 'users', 'manage_users', 'more'], ['/settings', 'Settings', 'settings', null, 'more'], ['/audit', 'Audit', 'audit', 'audit', 'more'],
 ]
@@ -601,7 +601,7 @@ export default function App() {
   const activeHref = navItems.map(n => n[0]).filter(h => (h === homePathOf(isPlatform) ? path === h : path === h || path.startsWith(h + '/') || path.startsWith(h + '?'))).sort((a, b) => b.length - a.length)[0]
   // desktop lists every page; the phone bar keeps "all" pages and puts the rest behind More
   const navLink = ([href, label, icon, , group]) => (
-    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'all' ? 'nav-mobile-primary' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
+    <a key={href} href={'#' + href} aria-label={label} className={[href === activeHref ? 'active' : '', group === 'all' ? 'nav-mobile-primary' : '', group === 'phone' ? 'nav-mobile-primary m-only' : '', group === 'wide' ? 'nav-wide' : '', group === 'more' ? 'nav-more' : ''].filter(Boolean).join(' ')}><Icon name={icon} size={18} /><span>{label}</span></a>
   )
   const page = isPlatform ? <Users />
     : leadId && propertyOn ? <Lead id={leadId} key={leadId} />

@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { api, useApi, useAction, formData } from './api.js'
+import { api, useApi, useAction, formData, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 
 // Accounting module (server/accounting.js). Exact PKR everywhere: books are not rounded to Lac/Cr.
-const rs = n => 'PKR ' + Number(n || 0).toLocaleString('en-PK')
+const rs = n => `${CUR} ` + Number(n || 0).toLocaleString('en-PK')
 const todayStr = () => new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10)
 const monthStart = () => todayStr().slice(0, 7) + '-01'
 const label = s => String(s || '').replace('_', ' ').replace(/^./, c => c.toUpperCase())
@@ -90,7 +90,7 @@ function EntryForm({ meta, kind: fixed, onDone }) {
       <h3 className="wide">{fixed === 'income' ? 'Add income' : fixed === 'expense' ? 'Add expense' : 'Add entry'}</h3>
       {!fixed && <div className="seg wide">{['expense', 'income', 'transfer'].map(k => <button type="button" key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{label(k)}</button>)}</div>}
       <label>Date<input type="date" name="date" defaultValue={todayStr()} max={todayStr()} required /></label>
-      <label>Amount (PKR)<input type="number" min="1" name="amount" required /></label>
+      <label>Amount ({CUR})<input type="number" min="1" name="amount" required /></label>
       <label>{kind === 'transfer' ? 'From account' : 'Account'}<Select name="account_id" required options={accounts} /></label>
       {kind === 'transfer'
         ? <label>To account<Select name="to_account_id" required options={accounts} /></label>
@@ -350,7 +350,7 @@ export function AccAccounts() {
   const { run, error: err2, busy } = useAction()
   const add = e => { const form = e.target, body = formData(e); run(async () => { await api('/acc/accounts', { body }); form.reset(); reload() }) }
   const patch = (a, body) => run(async () => { await api('/acc/accounts/' + a.id, { method: 'PATCH', body }); reload() })
-  const opening = a => { const v = prompt(`Opening balance for ${a.name} (PKR)`, a.opening_balance); if (v !== null) patch(a, { opening_balance: v }) }
+  const opening = a => { const v = prompt(`Opening balance for ${a.name} (${CUR})`, a.opening_balance); if (v !== null) patch(a, { opening_balance: v }) }
   return (
     <section>
       <div className="card scroll">
@@ -407,7 +407,7 @@ export function AccPetty() {
       <h3 className="wide">Set up petty cash</h3>
       <p className="muted wide">Keep a small cash float in the office for tea, fuel, photocopies and the like. Top it up from your main cash or bank, and log every small spend here.</p>
       <label>Name<input name="name" defaultValue="Petty cash" required /></label>
-      <label>Cash in the box now (PKR)<input name="opening_balance" type="number" min="0" defaultValue="0" /></label>
+      <label>Cash in the box now ({CUR})<input name="opening_balance" type="number" min="0" defaultValue="0" /></label>
       {err2 && <p className="error wide">{err2}</p>}
       <div className="wide row"><button disabled={busy}>Create petty cash</button></div>
     </form>
@@ -432,7 +432,7 @@ export function AccPetty() {
         <form className="card grid" onSubmit={save} key={mode}>
           <h3 className="wide">{mode === 'spend' ? `Spend from ${box.name}` : `Top up ${box.name}`}</h3>
           <label>Date<input type="date" name="date" defaultValue={todayStr()} max={todayStr()} required /></label>
-          <label>Amount (PKR)<input type="number" min="1" name="amount" required autoFocus /></label>
+          <label>Amount ({CUR})<input type="number" min="1" name="amount" required autoFocus /></label>
           {mode === 'spend'
             ? <><label>Category<Select name="category" required options={(meta?.expense || []).map(c => [c, c])} /></label><label>Paid to<input name="party" placeholder="e.g. Tea stall, fuel station" /></label></>
             : <label>From account<Select name="account_id" required options={sources} /></label>}

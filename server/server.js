@@ -328,6 +328,7 @@ const BUILT_IN_ROLES = [
 const ACCESS = ['own', 'team', 'branch', 'all', 'none']
 const roles = () => [...BUILT_IN_ROLES, ...(S('custom_roles') || [])]
 const accessOf = role => roles().find(r => r.key === role)?.access ?? 'none'
+const currencyOf = co => S(`currency:${co}`) || 'PKR'
 const S = key => JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value ?? 'null') ?? DEFAULTS[key]
 const ownPerms = u => { try { return u.perms ? JSON.parse(u.perms) : null } catch { return null } }
 const can = (u, perm) => u.role !== 'platform' && ownPerms(u) ? ownPerms(u).includes(perm) : (u.role === 'owner' && ['export', 'import'].includes(perm)) || ({ ...DEFAULTS.permissions, ...S('permissions') })[perm]?.includes(u.role) // saved matrix + permissions added later
@@ -1120,8 +1121,8 @@ const sessionCompany = req => {
   const sid = cookieOf(req, SESSION_COOKIE)
   return /^[a-f0-9]{64}$/.test(sid) ? one('SELECT COALESCE(u.owner_id,u.id) c FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.id_hash=? AND s.expires_at>?', sha256(sid), Date.now())?.c ?? null : null
 }
-registerSharesPublic({ app, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf: shareItem, waNumberOf })
-registerStaysPublic({ app, crypto, one, all, run, tx, now, err, notify, overLimit, contactFor, companyOfUserId })
+registerSharesPublic({ app, currencyOf, one, all, run, now, err, notify, addActivity, overLimit, sessionCompany, itemOf: shareItem, waNumberOf })
+registerStaysPublic({ app, currencyOf, crypto, one, all, run, tx, now, err, notify, overLimit, contactFor, companyOfUserId })
 
 async function importFbLead(id, co = null) {
   planCap(co ? one('SELECT * FROM users WHERE id=?', co) : systemAccount(), 'leads')
@@ -1232,7 +1233,7 @@ app.get('/api/portal/:token', (req, res) => {
   })
   const brand = brandOfId(one('SELECT created_by FROM allotments WHERE id=?', allots[0]?.id)?.created_by)
   const { booking_docs, ...shown } = brand // the internal paper list is not for buyers
-  res.json({ name: c.name, brand: shown, allotments: allots })
+  res.json({ name: c.name, brand: shown, allotments: allots, currency: currencyOf(companyOfUserId(one('SELECT created_by FROM allotments WHERE id=?', allots[0]?.id)?.created_by)) })
 })
 app.get('/api/portal/:token/receipts/:id', (req, res) => {
   const c = portalContact(req.params.token), r = receiptData(req.params.id)
@@ -1442,7 +1443,7 @@ app.get('/api/meta', (req, res) => {
       plan: u.plan, paid_at: u.paid_at, trial_ends_at: u.trial_ends_at, modules: modulesOf(u),
       trial_days_left: u.trial_ends_at && !u.paid_at ? trialDaysLeft(u) : null },
     perms: Object.keys({ ...DEFAULTS.permissions, ...S('permissions') }).filter(p => can(u, p)),
-    wa: waState(u),
+    wa: waState(u), currency: currencyOf(coOf(u)),
     settings: { ...Object.fromEntries(keys.map(k => [k, S(k)])), projects: all(`SELECT p.name FROM projects p JOIN users cr ON cr.id=p.created_by
       WHERE cr.id=? OR cr.owner_id=? ORDER BY p.name`, coOf(u), coOf(u)).map(p => p.name) },
     users: all("SELECT id, name, role, team_id, branch_id, active, available FROM users WHERE role!='platform' AND (id=? OR owner_id=?) ORDER BY name", u.owner_id ?? u.id, u.owner_id ?? u.id),
@@ -2555,6 +2556,14 @@ app.put('/api/brand', guard('settings'), (req, res) => {
   res.json({ ok: true })
 })
 app.get('/api/settings', guard('settings'), (_req, res) => res.json(Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, S(k)]))))
+// per-company currency code (a display label; amounts are never converted)
+app.put('/api/currency', guard('settings'), (req, res) => {
+  const c = String(req.body.currency || '').toUpperCase()
+  if (!/^[A-Z]{3}$/.test(c)) throw err(400, 'Pick a 3-letter currency code')
+  log(req, 'setting', 'setting', null, { key: 'currency', before: currencyOf(coOf(req.user)), after: c })
+  putSetting(`currency:${coOf(req.user)}`, c)
+  res.json({ ok: true })
+})
 app.put('/api/settings/:key', guard('settings'), (req, res) => {
   const k = req.params.key
   if (!(k in DEFAULTS)) throw err(400, 'Unknown setting')
