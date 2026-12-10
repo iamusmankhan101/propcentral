@@ -349,16 +349,6 @@ export default function registerWhatsapp({ app, crypto, one, all, run, err, log,
     res.set('cache-control', 'private, no-store').type(r.mime).send(Buffer.from(r.data))
   })
 
-  // ---- inbox: one row per conversation the viewer may see ----
-  app.get('/api/wa/inbox', (req, res) => {
-    const [w, p] = scope(req.user)
-    res.json(all(`SELECT l.id lead_id, c.name, l.status, au.name agent_name, last.body, last.direction, last.created_at,
-        (SELECT COUNT(*) FROM wa_messages x WHERE x.lead_id=l.id AND x.direction='in' AND x.read_at IS NULL) unread
-      FROM wa_messages last JOIN leads l ON l.id=last.lead_id JOIN contacts c ON c.id=l.contact_id LEFT JOIN users au ON au.id=l.agent_id
-      WHERE last.company_id=? AND last.id=(SELECT MAX(id) FROM wa_messages WHERE lead_id=l.id AND company_id=?) AND l.deleted=0 AND ${w}
-      ORDER BY last.id DESC LIMIT 200`, co(req.user), co(req.user), ...p))
-  })
-
   // ---- Settings › WhatsApp (admins) ----
   const siteBase = req => (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')
   app.get('/api/wa/config', (req, res) => {

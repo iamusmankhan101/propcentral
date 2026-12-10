@@ -73,13 +73,13 @@ test('WhatsApp: connect, inbound message, 24h rule, call permission and a full c
   assert.equal((await deliver(wrap(inbound))).status, 200)
   assert.equal((await deliver(wrap(inbound))).status, 200, 'Meta retries; the message is stored once')
 
-  const inbox = await (await call('GET', '/wa/inbox', admin)).json()
-  assert.equal(inbox.length, 1)
+  const inbox = await (await call('GET', '/chat/inbox', admin)).json() // WhatsApp threads show in Chat
+  assert.equal(inbox.length, 1); assert.equal(inbox[0].channel, 'whatsapp')
   assert.equal(inbox[0].name, 'Hina Buyer'); assert.equal(inbox[0].unread, 1)
   const leadId = inbox[0].lead_id
   const thread = await (await call('GET', `/leads/${leadId}/wa`, admin)).json()
   assert.equal(thread.messages.length, 1); assert.equal(thread.window_open, true); assert.equal(thread.permission, 'none')
-  assert.equal((await (await call('GET', '/wa/inbox', admin)).json())[0].unread, 0, 'opening the thread marks it read')
+  assert.equal((await (await call('GET', '/chat/inbox', admin)).json())[0].unread, 0, 'opening the thread marks it read')
 
   // reply inside the window
   assert.equal((await call('POST', `/leads/${leadId}/wa/send`, admin, { text: 'Yes, it is.' })).status, 200)

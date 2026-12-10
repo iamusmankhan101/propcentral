@@ -16,7 +16,8 @@ import Social from './Social.jsx'
 import Properties, { PropertyPage, RentReceipt } from './Properties.jsx'
 import { Employees, CheckIn, Attendance, Leave, Payroll, PayrollRun, Payslip } from './Hr.jsx'
 import { AccOverview, AccPetty, AccIncome, AccExpenses, AccProfit, AccLedger, AccBills, AccAccounts } from './Accounting.jsx'
-import { WaInbox, IncomingCalls } from './WhatsApp.jsx'
+import { IncomingCalls } from './WhatsApp.jsx'
+import Chat from './Chat.jsx'
 import { SharePage, CallOverlay } from './Shares.jsx'
 import BookingForm from './BookingForm.jsx'
 import Portal from './Portal.jsx'
@@ -438,7 +439,7 @@ const NAV = [
 ]
 
 // Sidebar sections on desktop; a page goes in the first section whose pattern matches its path
-const NAV_SECTIONS = [['Workspace', null], ['Sales & marketing', /^\/(collections|commissions|reports|campaigns|social|whatsapp|import)(\/|$)/], ['Back office', /^\/(hr|accounting|users|audit)(\/|$)/]]
+const NAV_SECTIONS = [['Workspace', null], ['Sales & marketing', /^\/(collections|commissions|reports|campaigns|social|chat|whatsapp|import)(\/|$)/], ['Back office', /^\/(hr|accounting|users|audit)(\/|$)/]]
 const sectionOf = href => NAV_SECTIONS.find(([, re]) => re?.test(href))?.[0] || 'Workspace'
 const homePathOf = isPlatform => (isPlatform ? '/users' : '/')
 
@@ -447,8 +448,8 @@ const homePathOf = isPlatform => (isPlatform ? '/users' : '/')
 const HR_NAV = [['/hr/employees', 'Employees', 'cap', 'hr', 'more'], ['/hr/attendance', 'Attendance', 'calendar', 'hr', 'more'],
   ['/hr/leave', 'Leave', 'visits', 'hr', 'more'], ['/hr/payroll', 'Payroll', 'wallet', 'payroll', 'more']]
 
-// WhatsApp inbox: shown once an admin has connected the company's number (Settings › WhatsApp)
-const WA_NAV = ['/whatsapp', 'WhatsApp', 'inbox', null, 'more']
+// Chat: WhatsApp, Messenger and Instagram conversations with clients (scoped like leads: admins all, agents their own)
+const CHAT_NAV = ['/chat', 'Chat', 'ask', null, 'more']
 
 // Accounting add-on: module switched on for the company and the role holds `accounting`.
 const ACC_NAV = [['/accounting', 'Accounting', 'wallet', 'accounting', 'more'], ['/accounting/income', 'Income', 'download', 'accounting', 'more'], ['/accounting/expenses', 'Expenses', 'send', 'accounting', 'more'], ['/accounting/profit', 'Net profit', 'percent', 'accounting', 'more'], ['/accounting/ledger', 'Ledger', 'book', 'accounting', 'more'],
@@ -603,7 +604,7 @@ export default function App() {
   const payslipId = hrOn ? path.match(/^\/hr\/payslip\/(\d+)/)?.[1] : null
 
   const nav = isPlatform ? PLATFORM_NAV
-    : [...NAV, ...(meta.wa?.connected ? [WA_NAV] : []), ...(hrOn ? HR_NAV : []), ...(accOn ? ACC_NAV : [])]
+    : [...NAV, CHAT_NAV, ...(hrOn ? HR_NAV : []), ...(accOn ? ACC_NAV : [])]
 
   // phone More menu also carries the desktop-only ("wide") pages; they're hidden in it on desktop
   const moreItems = nav.filter(n => (!n[3] || meta.perms.includes(n[3])) && (n[4] === 'more' || n[4] === 'wide'))
@@ -645,7 +646,8 @@ export default function App() {
           '/social': <Social query={query} key={query} />,
           '/import': <Import />,
         } : {}),
-        ...(meta.wa?.connected ? { '/whatsapp': <WaInbox /> } : {}),
+        '/chat': <Chat />,
+        '/whatsapp': <Chat />, // old inbox address
         ...((meta.me.modules || []).includes('hr') ? { '/checkin': <CheckIn query={query} /> } : {}),
         ...(hrOn ? { '/hr/employees': <Employees />, '/hr/attendance': <Attendance />, '/hr/leave': <Leave />, '/hr/payroll': <Payroll /> } : {}),
         ...(accOn ? { '/accounting': <AccOverview />, '/accounting/income': <AccIncome />, '/accounting/expenses': <AccExpenses />, '/accounting/profit': <AccProfit />, '/accounting/ledger': <AccLedger />, '/accounting/petty': <AccPetty />, '/accounting/bills': <AccBills />, '/accounting/accounts': <AccAccounts /> } : {}),

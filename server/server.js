@@ -11,6 +11,7 @@ import registerAccounting, { ACC_SCHEMA } from './accounting.js'
 import registerWhatsapp, { registerWhatsappWebhook, WA_SCHEMA } from './whatsapp.js'
 import registerTelephony, { registerTelephonyIngest, TEL_SCHEMA } from './telephony.js'
 import registerSocial, { registerSocialPublic, SOCIAL_SCHEMA } from './social.js'
+import registerChat, { CHAT_SCHEMA } from './chat.js'
 import registerShares, { registerSharesPublic, SHARES_SCHEMA } from './shares.js'
 import registerStays, { registerStaysPublic, STAYS_SCHEMA } from './stays.js'
 import * as webpush from 'web-push'
@@ -174,6 +175,7 @@ CREATE TABLE IF NOT EXISTS unit_photos(id INTEGER PRIMARY KEY, unit_id INTEGER N
   db.exec(`CREATE TABLE IF NOT EXISTS form_config(company_id INTEGER PRIMARY KEY, form_key TEXT NOT NULL UNIQUE, updated_at TEXT)`) // per-company website form key
   db.exec(TEL_SCHEMA) // phone-exchange call log (server/telephony.js)
   db.exec(SOCIAL_SCHEMA) // social planner posts (server/social.js)
+  db.exec(CHAT_SCHEMA) // Messenger and Instagram messages (server/chat.js)
   db.exec(STAYS_SCHEMA) // short-term rental bookings (server/stays.js)
   db.exec(SHARES_SCHEMA) // trackable property links (server/shares.js)
 
@@ -389,6 +391,7 @@ const MODULE_IDS = MODULES.map(m => m.id)
 let waState = () => ({ connected: false, calling: false }) // replaced once the WhatsApp routes are registered
 let waTick = () => {}
 let social = { tick: async () => {}, attribute: () => {} } // set once registerSocial runs (server/social.js)
+let chat = { ingest: async () => {} } // set once registerChat runs (server/chat.js)
 const modulesOf = u => {
   const main = u.owner_id ? one('SELECT modules FROM users WHERE id=?', u.owner_id) : u
   const list = parseModules(main?.modules).filter(id => MODULE_IDS.includes(id))
@@ -1035,6 +1038,8 @@ app.post(['/api/webhooks/facebook', '/api/webhooks/facebook/:co'], async (req, r
   if (!secret) throw err(503, 'Facebook is not connected (Settings › Facebook)')
   const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex')
   if (!safeEqual(req.headers['x-hub-signature-256'], sig)) { fbNote(co, { t: now(), sig: 'rejected' }); return res.sendStatus(401) }
+  // Messenger and Instagram messages (Chat): stored before the 200, like lead imports
+  await chat.ingest(req.body, co).catch(e => fbNote(co, { t: now(), ok: false, err: 'message: ' + e.message }))
   const ids = []
   for (const e of req.body.entry || []) for (const c of e.changes || [])
     if (c.field === 'leadgen') ids.push(c.value?.leadgen_id)
@@ -3377,9 +3382,13 @@ app.post('/api/facebook/connect', adminOnly, async (req, res) => {
     JSON.stringify({ verify_token: verify, app_secret: secret, page_token: page.access_token, page_id: page.id, page_name: page.name, app_id: appId, callback_url: callback, user_token: userToken ?? fbConf(co).user_token, ...extra }))
   save({}) // saved first: Facebook calls our webhook to check the verify token while we subscribe
   try {
-    await graph(`${appId}/subscriptions`, { object: 'page', callback_url: callback, verify_token: verify, fields: 'leadgen', include_values: 'true', access_token: appToken }, 'POST')
+    await graph(`${appId}/subscriptions`, { object: 'page', callback_url: callback, verify_token: verify, fields: 'leadgen,messages,message_echoes', include_values: 'true', access_token: appToken }, 'POST')
   } catch (e) { throw err(400, `${e.message} Check that ${base} is online and opens this CRM.`) }
-  await graph(`${page.id}/subscribed_apps`, { subscribed_fields: 'leadgen', access_token: page.access_token }, 'POST')
+  // Instagram DMs come to the same URL; needs instagram_manage_messages and an Instagram account linked to the Page, so it is best effort
+  await graph(`${appId}/subscriptions`, { object: 'instagram', callback_url: callback, verify_token: verify, fields: 'messages', access_token: appToken }, 'POST').catch(() => {})
+  // Messenger chats need pages_messaging; without it the Page still sends lead ads
+  await graph(`${page.id}/subscribed_apps`, { subscribed_fields: 'leadgen,messages,message_echoes', access_token: page.access_token }, 'POST')
+    .catch(() => graph(`${page.id}/subscribed_apps`, { subscribed_fields: 'leadgen', access_token: page.access_token }, 'POST'))
   save({ connected_at: now() })
   run(`DELETE FROM settings WHERE key=?`, fbKey(co, 'fb_log')) // fresh delivery history for the new connection
   log(req, 'facebook_connect', 'setting', null, { page_id: page.id, page_name: page.name, app_id: appId })
@@ -4252,6 +4261,7 @@ registerStays({ app, crypto, one, all, run, tx, now, err, log, can, propertyFor,
 registerShares({ app, crypto, one, all, run, now, err, can, coOf, scope, scopedLead, addActivity, overLimit, itemOf: shareItem, shareables, normalizePhone: L.normalizePhone, maskPhone: L.maskPhone })
 social = registerSocial({ app, crypto, one, all, run, now, err, guard, log, notify, can, coOf, projectRow, pricedUnits, fbConf, graph, defaultCompanyId, waNumberOf })
 const wa = registerWhatsapp({ app, crypto, one, all, run, err, log, can, now, addActivity, notify, scope, scopedLead })
+chat = registerChat({ app, one, all, run, now, err, log, notify, scope, scopedLead, createLead, coOf, fbConf, graph, defaultCompanyId })
 waState = wa.state
 waTick = wa.tick
 

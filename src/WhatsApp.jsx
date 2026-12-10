@@ -261,35 +261,6 @@ function TemplatePicker({ tpls, busy }) {
   </>
 }
 
-export function WaInbox() {
-  const m = useMeta()
-  const [rows, reload, error] = useApi('/wa/inbox')
-  useEffect(() => { const t = setInterval(reload, 8000); return () => clearInterval(t) }, [reload])
-  if (!m.wa?.connected) return <div className="card"><h3>WhatsApp</h3><p className="muted">WhatsApp is not connected yet. An admin can connect the main number in Settings › WhatsApp.</p></div>
-  return (
-    <section>
-      <div className="card scroll">
-        <h3>WhatsApp inbox {rows && <span className="count">{rows.length}</span>}</h3>
-        {error && <p className="error">{error}</p>}
-        <table>
-          <thead><tr><th>Customer</th><th>Last message</th><th>Agent</th><th>When</th></tr></thead>
-          <tbody>
-            {rows?.map(r => (
-              <tr key={r.lead_id} onClick={() => { location.hash = '#/leads/' + r.lead_id }} style={{ cursor: 'pointer' }}>
-                <td><b>{r.name}</b>{r.unread > 0 && <span className="count" style={{ marginLeft: 6 }}>{r.unread}</span>}<small className="muted"><br />{r.status}</small></td>
-                <td>{r.direction === 'out' ? 'You: ' : ''}{(r.body || '').slice(0, 90)}</td>
-                <td>{r.agent_name || 'Unassigned'}</td>
-                <td className="nowrap">{fmt(r.created_at)}</td>
-              </tr>
-            ))}
-            {rows?.length === 0 && <tr><td colSpan="4" className="muted">No conversations yet. They appear here when a customer writes to your WhatsApp number.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
-}
-
 export function WaSettings() {
   const m = useMeta()
   const [c, reload, error] = useApi('/wa/config')

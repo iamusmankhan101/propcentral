@@ -1786,3 +1786,14 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 @keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel-line { animation: none; } }
 .skel-inline { display: inline-block; width: 90px; height: 10px; vertical-align: middle; }
+
+/* Chat: conversation list beside the open thread; on phones one at a time */
+.chat-layout { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 16px; align-items: start; }
+.chat-list { max-height: calc(100vh - 140px); overflow-y: auto; }
+.chat-row { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px; color: inherit; font-weight: 400; }
+.chat-row:hover, .chat-row.on { background: var(--field); filter: none; }
+.chat-snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+@media (max-width: 900px) {
+  .chat-layout { grid-template-columns: 1fr; }
+  .chat-layout.has-thread .chat-list, .chat-layout:not(.has-thread) .chat-thread { display: none; }
+}
