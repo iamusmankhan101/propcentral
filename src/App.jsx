@@ -22,6 +22,7 @@ import { SharePage, CallOverlay } from './Shares.jsx'
 import BookingForm from './BookingForm.jsx'
 import Portal from './Portal.jsx'
 import { Bookings, PublicStay } from './Stays.jsx'
+import Rentals from './Rentals.jsx'
 import Icon, { Skeleton } from './Icon.jsx'
 import { PLANS, plansFor, planName, PLAN_LIMITS, limitLabel, SUPPORT_WHATSAPP } from '../shared/plans.js'
 import logoImg from './assets/logo.png'
@@ -432,7 +433,7 @@ function MobileAccount({ me, onLogout }) {
 // desktop, "more" lives behind the overflow button so the bar stays short
 const NAV = [
   ['/', 'Dashboard', 'dashboard', null, 'all'], ['/leads', 'Leads', 'leads', null, 'all'], ['/pipeline', 'Pipeline', 'layers', null, 'phone'], ['/listings', 'Listings', 'key', null, 'phone'], ['/projects', 'Projects', 'building', null, 'wide'], ['/visits', 'Visits', 'visits', null, 'wide'],
-  ['/properties', 'Properties', 'map', null, 'wide'], ['/bookings', 'Bookings', 'calendar', null, 'more'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
+  ['/properties', 'Properties', 'map', null, 'wide'], ['/rentals', 'Rentals', 'bed', null, 'more'], ['/bookings', 'Bookings', 'calendar', null, 'more'], ['/collections', 'Collections', 'wallet', 'payments', 'wide'], ['/reports', 'Reports', 'calendar', null, 'wide'],
   ['/commissions', 'Sales & commissions', 'percent', null, 'more'], ['/listings', 'Listings', 'key', null, 'more'], ['/import', 'Import', 'import', 'import', 'more'],
   ['/campaigns', 'Campaigns', 'inbox', null, 'more'], ['/social', 'Social', 'calendar', 'social', 'more'],
   ['/users', 'Users', 'users', 'manage_users', 'more'], ['/settings', 'Settings', 'settings', null, 'more'], ['/audit', 'Audit', 'audit', 'audit', 'more'],
@@ -641,6 +642,7 @@ export default function App() {
           '/collections': <Collections />,
           '/listings': <Listings />,
           '/properties': <Properties />,
+          '/rentals': <Rentals />,
           '/bookings': <Bookings />,
           '/campaigns': <Campaigns />,
           '/social': <Social query={query} key={query} />,
