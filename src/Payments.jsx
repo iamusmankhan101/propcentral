@@ -3,6 +3,7 @@ import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, CUR } from 
 import { Select } from './Leads.jsx'
 import { LeadPicker, leadIdOf } from './Projects.jsx'
 import { Letterhead, brandName } from './Brand.jsx'
+import { Skeleton } from './Icon.jsx'
 
 const STATUS_CLS = { Paid: 'u-available', Partial: 'u-on-hold', Overdue: 'u-sold', Due: '' }
 const KIND = { payment: 'Payment', refund: 'Refund', transfer: 'Transfer' }
@@ -16,7 +17,7 @@ export function Ledger({ id }) {
   const [d, reload, loadError] = useApi(`/allotments/${id}/ledger`)
   const { run, error } = useAction()
   if (loadError) return <p className="error">{loadError}</p>
-  if (!d) return <p className="muted">Loading…</p>
+  if (!d) return <Skeleton />
   const a = d.allotment, active = a.status === 'active', manage = m.can('payments')
   const voidIt = p => {
     const note = prompt(`Void receipt ${p.receipt_no} (${rs(p.amount)})? It stays on record, crossed out.\n\nReason:`)
@@ -250,7 +251,7 @@ function TransferForm({ a, methods, reload }) {
 export function Receipt({ id, path, back }) {
   const [p, , loadError] = useApi(path || '/payments/' + id)
   if (loadError) return <p className="error">{loadError}</p>
-  if (!p) return <p className="muted">Loading…</p>
+  if (!p) return <Skeleton />
   const a = p.allotment
   const title = { payment: 'Payment Receipt', refund: 'Refund Voucher', transfer: 'Transfer Fee Receipt' }[p.kind]
   return (
@@ -292,7 +293,7 @@ export function Collections() {
   const [rows, reload, loadError] = useApi('/collections')
   const [show, setShow] = useState('overdue')
   if (loadError) return <p className="error">{loadError}</p>
-  if (!rows) return <p className="muted">Loading…</p>
+  if (!rows) return <Skeleton />
   const sum = (k, list = rows) => list.reduce((s, r) => s + r[k], 0)
   const shown = rows.filter(r => show === 'all' || (show === 'overdue' ? r.overdue > 0 : show === 'noplan' ? !r.plan : show === 'papers' ? r.docs_done < r.docs_total : r.age === show))
     .sort((x, y) => y.days_late - x.days_late || y.overdue - x.overdue)

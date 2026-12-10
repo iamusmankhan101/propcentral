@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, CUR } from './api.js'
 import { Select, When } from './Leads.jsx'
 import { PLANS, MODULES, parseModules, limitLine } from '../shared/plans.js'
-import Icon from './Icon.jsx'
+import Icon, { Skeleton } from './Icon.jsx'
 import { BrandSettings } from './Brand.jsx'
 import { WaSettings } from './WhatsApp.jsx'
 import { PhoneCallsSettings } from './PhoneCalls.jsx'
@@ -606,7 +606,7 @@ function Facebook() {
   const [pages, setPages] = useState(null)
   const [open, setOpen] = useState(false)
   if (loadErr) return <p className="error">{loadErr}</p>
-  if (!s) return <p className="muted">Loading…</p>
+  if (!s) return <Skeleton />
   const connected = !!s.connected_at
   const showForm = open || !connected
   const connect = e => {
@@ -661,7 +661,7 @@ function FormUrl() {
   const { run, error, busy } = useAction()
   const [copied, setCopied] = useState('')
   if (ferr) return <p className="error">{ferr}</p>
-  if (!f) return <p className="muted">Loading…</p>
+  if (!f) return <Skeleton />
   const copy = (text, what) => navigator.clipboard.writeText(text).then(() => setCopied(what))
   const rotate = () => confirm('Make a new form link? Forms using the old link stop sending leads until you update them.') &&
     run(async () => { await api('/integrations/form/rotate', { body: {} }); reload() })
@@ -807,7 +807,7 @@ function RolesPermissions() {
   const [p, setP] = useState(null)
   const { run, error, busy } = useAction()
   const [ok, setOk] = useState('')
-  if (!d) return <p className="muted">Loading…</p>
+  if (!d) return <Skeleton />
   const perms = p || d.permissions
   const done = msg => { setOk(msg); setP(null); reload(); m.reloadMeta() }
   const toggle = (perm, role) => { setOk(''); setP({ ...perms, [perm]: perms[perm]?.includes(role) ? perms[perm].filter(r => r !== role) : [...(perms[perm] || []), role] }) }

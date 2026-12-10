@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, pkr, phone, shrinkImage, CUR } from './api.js'
 import { Letterhead } from './Brand.jsx'
+import { Skeleton } from './Icon.jsx'
 
 const DOCS = [['buyer_cnic_front', 'Applicant CNIC (front)'], ['buyer_cnic_back', 'Applicant CNIC (back)'], ['nominee_cnic_front', 'Nominee CNIC (front)'], ['nominee_cnic_back', 'Nominee CNIC (back)']]
 const rs = n => `${CUR} ` + Number(n).toLocaleString('en-PK')
@@ -11,7 +12,7 @@ export default function BookingForm({ id }) {
   const [d, reload, loadError] = useApi(`/allotments/${id}/form`)
   const [editing, setEditing] = useState(null)
   if (loadError) return <p className="error">{loadError}</p>
-  if (!d) return <p className="muted">Loading…</p>
+  if (!d) return <Skeleton />
   const { allotment: a, form: f, schedule, docs } = d
   const edit = editing ?? (m.can('unit_status') && !f.father_name)
   const where = [a.phase, a.block, a.street].filter(Boolean).join(' / ')

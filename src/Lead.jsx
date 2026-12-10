@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, toIso, pkr, phone, go, CUR } from './api.js'
 import { Select, Status, LeadFields, packCustom } from './Leads.jsx'
 import { ini, ago, budget, Ring } from './Mobile.jsx'
-import Icon from './Icon.jsx'
+import Icon, { Skeleton } from './Icon.jsx'
 
 const jump = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
@@ -77,7 +77,7 @@ export default function Lead({ id }) {
   const m = useMeta()
   const [data, reload, loadError] = useApi('/leads/' + id)
   if (loadError) return <p className="error">{loadError}</p>
-  if (!data) return <p className="muted">Loading…</p>
+  if (!data) return <Skeleton />
   const { lead, activities, visits, other_leads, units } = data
   const closed = m.settings.closed_statuses.includes(lead.status)
   const masked = lead.phone?.includes('*')

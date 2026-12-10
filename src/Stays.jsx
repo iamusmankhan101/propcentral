@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, useApi, useAction, formData, CUR } from './api.js'
+import { Skeleton } from './Icon.jsx'
 
 // Short-term rentals (server/stays.js): nightly rate, bookings that never overlap, a public booking page and an iCal feed.
 const rs = n => `${CUR} ` + Number(n || 0).toLocaleString('en-PK')
@@ -162,7 +163,7 @@ export function Bookings() {
   const [d, , error] = useApi(`/stays?from=${from}&to=${addDays(from, 14)}`)
   const t = todayStr()
   if (error) return <p className="error">{error}</p>
-  if (!d) return <p className="muted">Loading…</p>
+  if (!d) return <Skeleton />
   const live = d.stays.filter(s => s.status !== 'cancelled')
   const arriving = live.filter(s => s.check_in === t && ['pending', 'confirmed'].includes(s.status))
   const leaving = live.filter(s => s.check_out === t && s.status === 'checked_in')
@@ -208,7 +209,7 @@ export function PublicStay({ token }) {
   const [to, setTo] = useState('')
   const [sent, setSent] = useState(null)
   if (error) return <div className="pad"><p className="error">{error}</p></div>
-  if (!d) return <p className="muted pad">Loading…</p>
+  if (!d) return <Skeleton className="pad" />
   const pick = x => { if (!from || to || x <= from) { setFrom(x); setTo('') } else setTo(x) }
   const n = from && to ? nights(from, to) : 0
   const clash = n > 0 && d.booked.some(b => b.check_in < to && b.check_out > from)

@@ -1,6 +1,7 @@
 import { SimulateCall } from './Shares.jsx'
 import { useState } from 'react'
 import { api, useApi, useAction, fmt } from './api.js'
+import { Skeleton } from './Icon.jsx'
 
 // Calls handled by the company's own phone exchange (server/telephony.js). The exchange records them and sends the CRM the details;
 // the recording stays with the exchange and is played from its link.
@@ -35,7 +36,7 @@ export function PhoneCallsSettings() {
   const { run, error: err, busy } = useAction()
   const [shown, setShown] = useState(false)
   if (error) return <p className="error">{error}</p>
-  if (!c) return <p className="muted">Loading…</p>
+  if (!c) return <Skeleton />
   const copy = v => navigator.clipboard?.writeText(v)
   const rotate = () => { if (confirm('Create a new key? The exchange stops working until you give it the new one.')) run(async () => { await api('/tel/config/rotate', { body: {} }); reload() }) }
   const sample = `curl -X POST ${c.endpoint} \\\n  -H "x-api-key: ${shown ? c.api_key : 'YOUR_KEY'}" -H "content-type: application/json" \\\n  -d '{"call_id":"1001","direction":"in","from":"03001234567","extension":"101","duration":125,"status":"answered","recording_url":"https://..."}'`

@@ -6,6 +6,7 @@ import logoImg from './assets/logo.png'
 import { Letterhead, brandName } from './Brand.jsx'
 import { Select, Status } from './Leads.jsx'
 import { convertArea, currentRate, unitPrice, sizeKey, autoPrefix } from '../server/lib.js'
+import { Skeleton } from './Icon.jsx'
 
 const UOMS = ['marla', 'kanal', 'sqft', 'sqyd']
 const LEVELS = { land: ['Phase', 'Block', 'Street'], building: ['Phase', 'Tower', 'Floor'] }
@@ -93,7 +94,7 @@ export function Project({ id }) {
   const [mapText, reloadMap, mapError] = useApi(data?.project.has_map ? `/projects/${id}/map` : null)
   const map = useMemo(() => mapText && parseMap(mapText), [mapText])
   if (loadError) return <p className="error">{loadError}</p>
-  if (!data) return <p className="muted">Loading…</p>
+  if (!data) return <Skeleton />
   const { project: p, units, prices } = data
   const counts = units.reduce((c, u) => ({ ...c, [u.status]: (c[u.status] || 0) + 1 }), {})
   const shown = units.filter(u => (!f.status || u.status === f.status) && (!f.type || u.unit_type === f.type) && (!f.q || u.unit_no.toLowerCase().includes(f.q.toLowerCase())))
@@ -306,7 +307,7 @@ function PlotMap({ p, map, error, units, shown, unitId, plotRef, onPick, counts,
   const [draw, setDraw] = useState(null) // { pts: [[x, y]…], naming } while tracing a plot that's missing from the map
   const box = useRef(), card = useRef()
   if (error) return <div className="card error">{error}</div>
-  if (!map) return <div className="card muted">Loading map…</div>
+  if (!map) return <Skeleton className="card" />
   const byRef = Object.fromEntries(units.filter(u => u.map_ref).map(u => [u.map_ref, u]))
   const visible = new Set(shown.map(u => u.id))
   const sizes = Object.entries(map.plots.reduce((g, x) => {
@@ -404,7 +405,7 @@ export function PublicMap({ token }) {
   const [status, setStatus] = useState('')
   const [sel, setSel] = useState(null)
   if (error) return <p className="error pad">{error}</p>
-  if (!data || !map) return <p className="muted pad">Loading map…</p>
+  if (!data || !map) return <Skeleton className="pad" />
   const counts = data.units.reduce((c, u) => ({ ...c, [u.status]: (c[u.status] || 0) + 1 }), {})
   const u = data.units.find(x => x.id === sel)
   return (
@@ -606,7 +607,7 @@ function UnitPanel({ id, onChange, onDeleted }) {
   const { run, error, busy } = useAction()
   const [status, setStatus] = useState('')
   const [allotting, setAllotting] = useState(false)
-  if (!data) return <div className="card muted">Loading…</div>
+  if (!data) return <Skeleton className="card" />
   const { unit: u, project: p, history, allotment, photos } = data
   const done = () => { reload(); onChange() }
   const remove = () => confirm(`Delete plot ${u.unit_no}? This cannot be undone.`) &&
@@ -1199,7 +1200,7 @@ function Allotments({ project: p, onChange }) {
 export function AllotmentLetter({ id }) {
   const [a, , loadError] = useApi('/allotments/' + id)
   if (loadError) return <p className="error">{loadError}</p>
-  if (!a) return <p className="muted">Loading…</p>
+  if (!a) return <Skeleton />
   const where = [[LEVELS[a.kind][0], a.phase], [LEVELS[a.kind][1], a.block], [LEVELS[a.kind][2], a.street]].filter(([, v]) => v)
   const sqft = a.size ? Math.round(convertArea(a.size, a.uom, 'sqft', a.marla_sqft)) : null
   return (

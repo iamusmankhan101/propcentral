@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApi, fmt, pkr, CUR } from './api.js'
 import { toCsv } from '../server/lib.js'
+import { Skeleton } from './Icon.jsx'
 
 const today = () => new Date().toLocaleDateString('en-CA')
 const shift = (d, period, n) => {
@@ -122,7 +123,7 @@ function Sources({ qs }) {
 function AgentDetail({ id, qs, period }) {
   const [d, , error] = useApi(`/reports/agents/${id}?${qs}`)
   if (error) return <p className="error">{error}</p>
-  if (!d) return <p className="muted">Loading…</p>
+  if (!d) return <Skeleton />
   const a = d.agent
   return (
     <>

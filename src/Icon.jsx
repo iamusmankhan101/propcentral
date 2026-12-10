@@ -51,3 +51,13 @@ export default function Icon({ name, size = 18 }) {
     </svg>
   )
 }
+
+const W = ['100%', '92%', '78%', '85%']
+export function Skeleton({ rows = 4, className = '' }) {
+  return (
+    <div className={('skel ' + className).trim()} role="status" aria-busy="true" aria-label="Loading">
+      <div className="skel-line skel-title" />
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="skel-line" style={{ width: W[i % 4] }} />)}
+    </div>
+  )
+}

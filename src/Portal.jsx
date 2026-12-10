@@ -1,6 +1,7 @@
 import { useApi, pkr, CUR } from './api.js'
 import { Receipt } from './Payments.jsx'
 import { Letterhead } from './Brand.jsx'
+import { Skeleton } from './Icon.jsx'
 
 const STATUS_CLS = { Paid: 'u-available', Partial: 'u-on-hold', Overdue: 'u-sold', Due: '' }
 const rs = n => `${CUR} ` + Number(n).toLocaleString('en-PK')
@@ -10,7 +11,7 @@ export default function Portal({ token, receipt }) {
   const [d, , error] = useApi('/portal/' + token)
   if (receipt) return <div className="portal"><Receipt id={receipt} path={`/portal/${token}/receipts/${receipt}`} back={'#/portal/' + token} /></div>
   if (error) return <div className="portal"><p className="error">{error}</p></div>
-  if (!d) return <p className="muted pad">Loading…</p>
+  if (!d) return <Skeleton className="pad" />
   return (
     <div className="portal">
       <Letterhead brand={d.brand} />

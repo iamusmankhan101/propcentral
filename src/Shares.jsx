@@ -1,6 +1,7 @@
 // Trackable property links (send to a lead, public page, "viewing now") and the incoming-call card.
 import { useEffect, useRef, useState } from 'react'
 import { api, useApi, useAction, fmt, pkr, phone, CUR , setCurrency } from './api.js'
+import { Skeleton } from './Icon.jsx'
 
 const ago = d => {
   if (!d) return 'never'
@@ -100,7 +101,7 @@ function SendDialog({ lead, onClose, onSent }) {
       {!pick && (
         <>
           <input className="send-search" placeholder="Search by project, unit, area or type…" value={q} onChange={e => setQ(e.target.value)} autoFocus aria-label="Search properties" />
-          {!items && <p className="muted">Loading…</p>}
+          {!items && <Skeleton />}
           {items && !items.length && <p className="muted">{q ? 'Nothing available matches.' : <>No available units or listings yet. Add them under <a href="#/projects">Projects</a> or <a href="#/listings">Listings</a>.</>}</p>}
           <div className="prop-grid">
             {(items || []).map(i => (
@@ -117,7 +118,7 @@ function SendDialog({ lead, onClose, onSent }) {
         </>
       )}
 
-      {pick && !d && <p className="muted">Loading…</p>}
+      {pick && !d && <Skeleton />}
       {d && inc && (
         <div className="send-detail">
           <div className="send-choose">
@@ -181,7 +182,7 @@ export function SharePage({ token, view }) {
     return () => { clearInterval(t); removeEventListener('pagehide', bye) }
   }, [token, view])
   if (error) return <div className="share-page"><div className="share-body"><h1>Link unavailable</h1><p className="muted">{error}</p></div></div>
-  if (!d) return <div className="share-page"><p className="muted share-body">Loading…</p></div>
+  if (!d) return <div className="share-page"><Skeleton className="share-body" /></div>
   const wa = d.whatsapp && `https://wa.me/${d.whatsapp}?text=${encodeURIComponent(`Hi, I'm interested in ${d.title} (ref ${d.ref})`)}`
   return (
     <div className="share-page">

@@ -5,6 +5,7 @@ import { inPolygon, areasAt, fitTransform, fitCorners } from '../server/lib.js'
 const PropertyMap = lazy(() => import('./PropertyMap.jsx')) // map library loads only on this page
 import { Letterhead, brandName } from './Brand.jsx'
 import { StaysCard } from './Stays.jsx'
+import { Skeleton } from './Icon.jsx'
 
 export const STATUS_COLOR = { Let: '#1f9e5a', Ending: '#e8a10e', 'Ending soon': '#d92d20', 'Rent overdue': '#d92d20', Vacant: '#2f6fdb' }
 const KINDS = ['House', 'Upper portion', 'Lower portion', 'Apartment', 'Plot', 'Shop', 'Office', 'Building', 'Farmhouse', 'Other']
@@ -200,7 +201,7 @@ function AreaResults({ ring, rows, insights, onPick, onClear }) {
     <div className="map-tools-panel area-results">
       <button className="map-tools-close" onClick={onClear} aria-label="Clear the search area">×</button>
       <h3>In this area <span className="count">{items.length}</span></h3>
-      {!insights && <p className="muted small">Loading partner listings…</p>}
+      {!insights && <Skeleton />}
       {!items.length && insights && <p className="muted">Nothing in this area. Draw a wider area or turn on the layers to see demand and prices around it.</p>}
       <ul className="plain">
         {items.map(x => (
@@ -235,7 +236,7 @@ function MapBottomNav({ layer, view, city, mode, onLayer, onView, onCity, onMode
 
 function PropertyPanel({ id, onPlace, placing }) {
   const [d] = useApi('/properties/' + id)
-  if (!d) return <div className="card muted">Loading…</div>
+  if (!d) return <Skeleton className="card" />
   const { property: p, owner, lease, status } = d
   return (
     <div className="card unit-panel">
@@ -462,7 +463,7 @@ export function PropertyPage({ id }) {
   const [d, reload, loadError] = useApi('/properties/' + id)
   const [editing, setEditing] = useState(false)
   if (loadError) return <p className="error">{loadError}</p>
-  if (!d) return <p className="muted">Loading…</p>
+  if (!d) return <Skeleton />
   const { property: p, owner, lease, status, statement } = d
   return (
     <section>
@@ -684,7 +685,7 @@ function OwnerStatement({ d, reload }) {
 export function RentReceipt({ id }) {
   const [r, , loadError] = useApi('/rent-payments/' + id)
   if (loadError) return <p className="error">{loadError}</p>
-  if (!r) return <p className="muted">Loading…</p>
+  if (!r) return <Skeleton />
   return (
     <section>
       <div className="row between no-print"><a href={'#/properties/' + r.property_id} className="muted">← {propLabel(r.property)}</a><button onClick={() => print()}>Print receipt</button></div>

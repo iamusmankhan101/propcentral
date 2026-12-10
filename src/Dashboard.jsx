@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useApi, useMeta, fmt, formData, go } from './api.js'
 import { Select, Status } from './Leads.jsx'
 import { ViewingNow } from './Shares.jsx'
-import Icon from './Icon.jsx'
+import Icon, { Skeleton } from './Icon.jsx'
 import { MHome } from './Mobile.jsx'
 
 const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—')
@@ -282,7 +282,7 @@ export default function Dashboard() {
   )
 
   const phone = propertyOn && <MHome d={d} period={period} setPeriod={setPeriod} />
-  if (!d) return <section className={'dash loading'}>{phone}<div className={propertyOn ? 'd-only' : ''}>{head}</div></section>
+  if (!d) return <section className={'dash loading'}>{phone}<div className={propertyOn ? 'd-only' : ''}>{head}<Skeleton rows={6} /></div></section>
 
   const k = d.kpi, p = d.prev
   const sla = k.leads ? k.within_sla / k.leads : null, prevSla = p.leads ? p.within_sla / p.leads : null

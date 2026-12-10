@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useApi, fmtParts } from './api.js'
+import { Skeleton } from './Icon.jsx'
 
 const pct = n => (n == null ? '—' : n + '%')
 
@@ -17,7 +18,7 @@ export default function Campaigns() {
         <h2>Campaigns {d && <span className="count">{rows.length}</span>}</h2>
         {d?.page_name && <span className="muted">Facebook page: <b>{d.page_name}</b></span>}
       </div>
-      {!d ? <p className="muted pad">Loading…</p> : (
+      {!d ? <Skeleton className="pad" /> : (
         <div className="card scroll">
           <table>
             <thead><tr><th>Campaign</th><th>Form ID</th><th>Source</th><th>Project</th><th>Leads</th><th>Open</th><th>Won</th><th>Conversion</th><th>Last lead</th></tr></thead>
@@ -48,7 +49,7 @@ export default function Campaigns() {
 function MetaCampaigns({ d }) {
   const [open, setOpen] = useState()
   const [leads] = useApi(open ? '/leads?size=200&campaign=' + encodeURIComponent(open.id) : null)
-  if (!d) return <p className="muted pad">Loading Meta campaigns…</p>
+  if (!d) return <Skeleton className="pad" />
   if (!d.connected || d.error) return <p className="muted pad">{d.reason || d.error} <a href="#/settings?tab=facebook">Settings › Facebook</a></p>
   const rows = [...d.rows].sort((a, b) => b.active - a.active)
   return (

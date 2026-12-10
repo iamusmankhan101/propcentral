@@ -21,7 +21,7 @@ import { SharePage, CallOverlay } from './Shares.jsx'
 import BookingForm from './BookingForm.jsx'
 import Portal from './Portal.jsx'
 import { Bookings, PublicStay } from './Stays.jsx'
-import Icon from './Icon.jsx'
+import Icon, { Skeleton } from './Icon.jsx'
 import { PLANS, plansFor, planName, PLAN_LIMITS, limitLabel, SUPPORT_WHATSAPP } from '../shared/plans.js'
 import logoImg from './assets/logo.png'
 import markImg from './assets/mark.png'
@@ -585,7 +585,7 @@ export default function App() {
   if (pwaSplashPhase !== 'done') return <PwaSplash exiting={pwaSplashPhase === 'exit'} />
   if (signedOut) return <Login />
   if (metaError) return <p className="error">{metaError}</p>
-  if (!meta) return <p className="muted pad">Loading…</p>
+  if (!meta) return <Skeleton className="pad" />
 
   const [path, query = ''] = route.split('?')
   const leadId = path.match(/^\/leads\/(\d+)/)?.[1]

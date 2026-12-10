@@ -6,6 +6,7 @@ import { PhoneCallsSettings } from './PhoneCalls.jsx'
 import { PLANS, MODULES, parseModules } from '../shared/plans.js'
 import logoImg from './assets/logo.png'
 import markImg from './assets/mark.png'
+import { Skeleton } from './Icon.jsx'
 import {
   LayoutDashboard,
   Clock,
@@ -181,7 +182,7 @@ export default function PlatformAdmin() {
 function AdminDashboardPanel({ onNavigate }) {
   const [data, reload, err] = useApi('/platform/dashboard')
 
-  if (!data) return <div className="card pad muted">Loading overview…</div>
+  if (!data) return <Skeleton className="card pad" />
   if (err) return <div className="card pad error">{err}</div>
 
   const stats = [
@@ -959,7 +960,7 @@ function CompanySettings() {
   const [meta, reloadMeta, metaErr] = useApi('/meta')
   const [s, reload, err] = useApi('/settings')
   if (metaErr || err) return <p className="error">{metaErr || err}</p>
-  if (!meta || !s) return <p style={{ color: '#9898b0' }}>Loading…</p>
+  if (!meta || !s) return <Skeleton />
   const advanced = Object.keys(s).filter(k => typeof s[k] === 'object' && s[k] !== null && !(Array.isArray(s[k]) && s[k].every(x => typeof x === 'string')))
   const h = t => <h3 style={{ margin: '14px 0 4px', fontSize: 17 }}>{t}</h3>
   return (

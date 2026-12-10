@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, pkr, phone, shrinkImage, readFile, CUR } from './api.js'
 import { Select } from './Leads.jsx'
-import Icon from './Icon.jsx'
+import Icon, { Skeleton } from './Icon.jsx'
 
 const UOMS = ['marla', 'kanal', 'sqft', 'sqyd']
 const file = token => '/api/files/' + token
@@ -144,7 +144,7 @@ function MListing({ id, onClose, onChange }) {
         <button className="mcirc back" onClick={onClose} aria-label="Back"><Icon name="back" size={20} /></button>
         {photos.length > 0 && <span className="pill dark count">{photos.length} photo{photos.length === 1 ? '' : 's'}</span>}
       </div>
-      {!l ? <p className="muted pad">Loading…</p> : <div className="mpage msheet-body">
+      {!l ? <Skeleton className="pad" /> : <div className="mpage msheet-body">
         <div className="tags"><span className={'pill ' + (l.status === 'Available' ? 'good' : 'warnp')}>{l.status}</span><span className="pill">Ref #{l.id}</span><span className="pill">{l.purpose === 'Rent' ? 'For rent' : 'For sale'}</span></div>
         <b className="mprice">{CUR} {Number(l.price).toLocaleString('en')}{l.purpose === 'Rent' && <small> /month</small>}</b>
         {l.size > 0 && <small className="okline">{CUR} {pkr(Math.round(l.price / l.size))} per {l.uom}</small>}
@@ -172,7 +172,7 @@ function ListingPanel({ id, onChange }) {
   const [d, reload] = useApi('/listings/' + id)
   const { run, error, busy } = useAction()
   const [editing, setEditing] = useState(false)
-  if (!d) return <div className="card muted">Loading…</div>
+  if (!d) return <Skeleton className="card" />
   const { listing: l, can_edit } = d
   const media = d.media.filter(x => x.kind === 'photo'), materials = d.media.filter(x => x.kind !== 'photo')
   const done = () => { reload(); onChange() }

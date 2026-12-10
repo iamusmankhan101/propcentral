@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, useApi, useAction, formData, shrinkImage } from './api.js'
 import defaultLogo from './assets/logo.png'
+import { Skeleton } from './Icon.jsx'
 
 // What each company prints at the top of letters, receipts and forms. Falls back to the Estate Centric
 // header until a company fills in its own, so older workspaces keep printing exactly what they did.
@@ -28,7 +29,7 @@ export function BrandSettings() {
   const { run, error, busy } = useAction()
   const [logo, setLogo] = useState(undefined) // undefined = unchanged, '' = removed
   const [ok, setOk] = useState(false)
-  if (!b) return <p className="muted">Loading…</p>
+  if (!b) return <Skeleton />
   const shown = logo === undefined ? b.logo : logo
   const pick = async e => {
     const f = e.target.files[0]; if (!f) return

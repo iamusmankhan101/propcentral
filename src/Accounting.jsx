@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, useApi, useAction, formData, CUR } from './api.js'
 import { Select } from './Leads.jsx'
+import { Skeleton } from './Icon.jsx'
 
 // Accounting module (server/accounting.js). Exact PKR everywhere: books are not rounded to Lac/Cr.
 const rs = n => `${CUR} ` + Number(n || 0).toLocaleString('en-PK')
@@ -43,7 +44,7 @@ export function AccOverview() {
   const [msg, setMsg] = useState('')
   const sync = () => run(async () => { const x = await api('/acc/sync', { body: {} }); setMsg(`Imported ${x.added} CRM entries${x.voided ? `, voided ${x.voided}` : ''}.`); reload() })
   if (error) return <p className="error">{error}</p>
-  if (!d) return <p className="muted pad">Loading…</p>
+  if (!d) return <Skeleton className="pad" />
   const table = (title, rows, total) => (
     <div className="card">
       <h3>{title}</h3>
@@ -158,7 +159,7 @@ export function AccProfit() {
   const [r, setR] = useState({ from: monthStart(), to: todayStr() })
   const [d, , error] = useApi(`/acc/summary?from=${r.from}&to=${r.to}`)
   if (error) return <p className="error">{error}</p>
-  if (!d) return <p className="muted pad">Loading…</p>
+  if (!d) return <Skeleton className="pad" />
   const margin = d.income_total ? Math.round(d.net / d.income_total * 1000) / 10 : 0
   const bars = (rows, total, color) => rows.length ? rows.map(x => (
     <div key={x.category} className="pl-bar">
@@ -401,7 +402,7 @@ export function AccPetty() {
   }
   const voidIt = e => { const note = prompt('Reason for voiding this entry?'); if (note) run(async () => { await api(`/acc/entries/${e.id}/void`, { body: { note } }); done() }) }
   if (error) return <p className="error">{error}</p>
-  if (!accounts) return <p className="muted pad">Loading…</p>
+  if (!accounts) return <Skeleton className="pad" />
   if (!box) return (
     <form className="card grid" onSubmit={create}>
       <h3 className="wide">Set up petty cash</h3>

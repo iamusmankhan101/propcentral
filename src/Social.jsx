@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, useApi, useMeta, useAction, fmt, pkr, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 import { postChecks } from '../server/social.js'
+import { Skeleton } from './Icon.jsx'
 
 // Social planner: plan the month, approve posts against the live price and status, see which posts bring buyers.
 const STATUS = {
@@ -30,7 +31,7 @@ export default function Social({ query = '' }) {
   const unitFromLink = new URLSearchParams(query).get('unit')
   useEffect(() => { if (unitFromLink) setOpen({ unit_id: +unitFromLink }) }, [unitFromLink])
   if (error) return <p className="error">{error}</p>
-  if (!posts) return <p className="muted">Loading…</p>
+  if (!posts) return <Skeleton />
   const pending = posts.filter(p => p.status === 'pending'), paused = posts.filter(p => p.status === 'paused')
   const tabs = [['calendar', 'Calendar'], ...(approver ? [['approvals', `Approvals (${pending.length})`]] : []), ['paused', `Paused (${paused.length})`], ['results', 'Results']]
   const done = () => { setOpen(null); reload() }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, pkr, CUR } from './api.js'
+import { Skeleton } from './Icon.jsx'
 
 const thisMonth = () => new Date().toLocaleDateString('en-CA').slice(0, 7)
 const pct = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '—')
@@ -78,7 +79,7 @@ function CommissionList({ manage }) {
     const note = prompt(`Cancel the ${pkr(c.amount)} commission to ${c.party}?\n\nReason:`)
     if (note?.trim()) run(async () => { await api(`/commissions/${c.id}/cancel`, { body: { note } }); reload() })
   }
-  if (!rows) return null
+  if (!rows) return <Skeleton />
   const recover = c => c.status === 'paid' && c.allotment_status === 'cancelled'
   const shown = rows.filter(c => show === 'all' || c.status === show || (show === 'paid' && recover(c)))
   const total = s => rows.filter(c => c.status === s).reduce((n, c) => n + c.amount, 0)

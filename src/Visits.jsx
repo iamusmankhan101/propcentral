@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, toIso } from './api.js'
 import { Select, When } from './Leads.jsx'
+import { Skeleton } from './Icon.jsx'
 
 const here = () => new Promise((ok, fail) =>
   navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude }), () => fail(new Error('Allow location access to check in')), { enableHighAccuracy: true, timeout: 15000 }))
@@ -29,6 +30,7 @@ export default function Visits() {
                 <td>{(v.status !== 'verified' || !v.has_feedback) && <button className="ghost" onClick={() => setOpen(open === v.id ? null : v.id)}>{open === v.id ? 'Close' : 'Open'}</button>}</td>
               </tr>
             ))}
+            {!rows && <tr><td colSpan="6"><Skeleton rows={3} /></td></tr>}
             {rows?.length === 0 && <tr><td colSpan="6" className="muted">No visits yet. Schedule one from a lead.</td></tr>}
           </tbody>
         </table>

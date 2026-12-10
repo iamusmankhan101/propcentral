@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import { api, useApi, useMeta, useAction, formData, CUR } from './api.js'
 import { Select } from './Leads.jsx'
 import { Letterhead } from './Brand.jsx'
+import { Skeleton } from './Icon.jsx'
 
 // HR & Payroll module (server/hr.js). Salaries are exact PKR figures, never rounded to Lac/Cr like the sales screens.
 const rs = n => (n == null ? '—' : `${CUR} ` + Number(n).toLocaleString('en-PK'))
@@ -16,7 +17,7 @@ const PAY = [['salary', 'Fixed salary'], ['commission', 'Commission only'], ['bo
 export function HrOverview() {
   const [d, , error] = useApi('/hr/summary')
   if (error) return <p className="error">{error}</p>
-  if (!d) return <p className="muted pad">Loading…</p>
+  if (!d) return <Skeleton className="pad" />
   const present = (d.today.present || 0) + (d.today.late || 0)
   return (
     <section>
@@ -301,7 +302,7 @@ export function PayrollRun({ id }) {
   const [d, reload, error] = useApi('/hr/payroll/' + id)
   const { run, error: err2, busy } = useAction()
   if (error) return <p className="error">{error}</p>
-  if (!d) return <p className="muted pad">Loading…</p>
+  if (!d) return <Skeleton className="pad" />
   const { payroll: p, slips } = d, draft = p.status === 'draft'
   const total = slips.reduce((s, x) => s + x.net, 0), paid = slips.filter(s => s.paid_on).length
   const edit = (s, k, v) => run(async () => { await api('/hr/payslips/' + s.id, { method: 'PATCH', body: { [k]: v } }); reload() })
@@ -348,7 +349,7 @@ export function PayrollRun({ id }) {
 export function Payslip({ id }) {
   const [s, , error] = useApi('/hr/payslips/' + id)
   if (error) return <p className="error">{error}</p>
-  if (!s) return <p className="muted pad">Loading…</p>
+  if (!s) return <Skeleton className="pad" />
   const earn = [['Basic salary', s.base], ['Allowance', s.allowance], ['Commission', s.commission], ['Bonus', s.bonus]]
   const ded = [['Absence deduction', s.absence_cut], ['Deductions', s.deductions], ['Advance recovery', s.advances]]
   return (

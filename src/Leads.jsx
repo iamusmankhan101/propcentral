@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, fmtParts, go, download, downloadBlob, phone, toIso, CUR } from './api.js'
 import { parseCsv, parseLeadText } from '../server/lib.js'
 import { MLeadCard, MPipeline } from './Mobile.jsx'
-import Icon from './Icon.jsx'
+import Icon, { Skeleton } from './Icon.jsx'
 import * as XLSX from 'xlsx'
 
 export const When = ({ d, className }) => {
@@ -161,7 +161,7 @@ function Board({ data, reload }) {
   const [msg, setMsg] = useState('')
   const dlg = useRef()
   const cols = useRef()
-  if (!data) return <p className="muted">Loading…</p>
+  if (!data) return <Skeleton />
   const move = (lead, status, extra = {}) => run(async () => {
     const r = await api(`/leads/${lead.id}/status`, { body: { status, ...extra } })
     setMsg(r.pending ? `Sent ${lead.name} → ${status} to your team lead for approval.` : '')

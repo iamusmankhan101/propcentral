@@ -1,6 +1,7 @@
 import { CallCard } from './Shares.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { api, useApi, useMeta, useAction, formData, fmt, readFile } from './api.js'
+import { Skeleton } from './Icon.jsx'
 
 // One main WhatsApp number (server/whatsapp.js): a thread on every lead, calls placed from the browser, a shared inbox
 // and the connection settings. Nothing here appears until an admin connects the number in Settings › WhatsApp.
@@ -197,7 +198,7 @@ export function WaPanel({ leadId, onActivity }) {
   const call = useWaCall(d?.recording, () => { reload(); onActivity?.() })
   useEffect(() => { const t = setInterval(reload, 6000); return () => clearInterval(t) }, [reload])
   if (error) return <p className="error">{error}</p>
-  if (!d) return <div className="card"><h3>WhatsApp</h3><p className="muted">Loading…</p></div>
+  if (!d) return <div className="card"><h3>WhatsApp</h3><Skeleton /></div>
   const send = e => { const form = e.target, body = formData(e); run(async () => { await api(`/leads/${leadId}/wa/send`, { body }); form.reset(); reload(); onActivity?.() }) }
   const loadTpls = () => run(async () => setTpls(await api('/wa/templates')))
   const sendTpl = e => {
@@ -295,7 +296,7 @@ export function WaSettings() {
   const { run, error: err, busy } = useAction()
   const [msg, setMsg] = useState('')
   if (error) return <p className="error">{error}</p>
-  if (!c) return <p className="muted">Loading…</p>
+  if (!c) return <Skeleton />
   const save = e => { const body = { ...formData(e), calling: e.target.calling.checked, record_calls: e.target.record_calls.checked }; run(async () => { await api('/wa/config', { method: 'PUT', body }); setMsg('Saved'); reload(); m.reloadMeta() }) }
   const test = () => run(async () => { const r = await api('/wa/config/test', { body: {} }); setMsg(`Connected: ${r.number}${r.name ? ' · ' + r.name : ''}${r.quality ? ' · quality ' + r.quality : ''}`); reload(); m.reloadMeta() })
   const copy = v => navigator.clipboard?.writeText(v)
