@@ -1791,8 +1791,9 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 .chat-layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; padding: 0; overflow: hidden; height: calc(100vh - 230px); min-height: 480px; }
 .chat-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .chat-list-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
-.chat-search { display: flex; align-items: center; gap: 8px; background: var(--field); border-radius: 10px; padding: 0 10px; color: var(--muted); }
-.chat-search input { border: 0; background: none; padding: 9px 0; flex: 1; min-width: 0; box-shadow: none; outline: none; }
+.chat-search { flex-direction: row; align-items: center; gap: 8px; background: #f6f4f3; border: 1px solid #f0ecea; border-radius: 11px; padding: 0 12px; color: var(--muted); font-size: 14px; font-weight: 400; }
+.chat-search:focus-within { border-color: var(--accent); }
+.chat-search input { border: 0; background: none; padding: 10px 0; flex: 1; min-width: 0; box-shadow: none; outline: none; }
 .chat-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-filters button { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 99px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
 .chat-filters button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
