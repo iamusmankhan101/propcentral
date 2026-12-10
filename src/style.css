@@ -1785,3 +1785,4 @@ dialog.send-dialog { width: min(920px, calc(100vw - 24px)); padding: 20px; }
 .skel-title { height: 18px; width: 40% !important; margin-bottom: 6px; }
 @keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel-line { animation: none; } }
+.skel-inline { display: inline-block; width: 90px; height: 10px; vertical-align: middle; }

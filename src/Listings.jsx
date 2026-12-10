@@ -27,7 +27,7 @@ export default function Listings() {
       {narrow && sel && <MListing id={sel} onClose={() => setSel(null)} onChange={reload} />}
       <div className="m-only mpage">
         <div className="mhead">
-          <div><h1>Listings</h1><small>{rows ? `${avail} available · ${rows.length} shown` : 'Loading…'}</small></div>
+          <div><h1>Listings</h1><small>{rows ? `${avail} available · ${rows.length} shown` : <span className="skel-line skel-inline" />}</small></div>
           <div className="row"><a className="mround light" href="#/properties" aria-label="Map"><Icon name="map" size={20} /></a>
             <button className="mround" onClick={() => setAdding(!adding)} aria-label="New listing"><Icon name="plus" size={22} /></button></div>
         </div>
@@ -47,6 +47,7 @@ export default function Listings() {
           <div><b>{shown.filter(l => l.status === 'Available').length}</b><small>Available</small></div>
           <div><b>{shown.length ? pkr(Math.round(shown.reduce((s, l) => s + l.price, 0) / shown.length)) : '—'}</b><small>Avg price</small></div>
         </div>
+        {!rows && [0, 1].map(i => <Skeleton key={i} className="mcard" rows={3} />)}
         {shown.map(l => (
           <button key={l.id} className="mcard mlisting" onClick={() => setSel(l.id)}>
             <div className="ph">{l.cover ? <img src={file(l.cover)} alt="" loading="lazy" /> : <span>No photo yet</span>}

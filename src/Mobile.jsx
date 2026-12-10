@@ -45,7 +45,7 @@ export function MHome({ d, period, setPeriod }) {
   const isAgent = m.me.role === 'agent'
   const [pending] = useApi(m.can('approve_lost') ? '/leads?filter=pending&size=1' : null)
   const seg = <div className="mseg">{SEGS.map(([k, l]) => <button key={k} className={period === k ? 'on' : ''} onClick={() => setPeriod(k)}>{l}</button>)}</div>
-  if (!d) return <div className="m-only mpage">{seg}<Skeleton /></div>
+  if (!d) return <div className="m-only mpage">{seg}{[0, 1, 2].map(i => <Skeleton key={i} className="mcard" rows={3} />)}</div>
   const k = d.kpi, p = d.prev
   const conv = k.leads ? Math.round((100 * (k.booked || 0)) / k.leads) : 0
   // last 12 days ending today, empty days included
@@ -161,7 +161,7 @@ export function MLeadCard({ l }) {
 export function MPipeline({ data }) {
   const m = useMeta()
   const [stage, setStage] = useState('')
-  if (!data) return <Skeleton />
+  if (!data) return [0, 1, 2, 3].map(i => <Skeleton key={i} className="mcard" rows={2} />)
   const open = m.settings.statuses.filter(s => !m.settings.closed_statuses.includes(s))
   const prob = s => Math.round((100 * (open.indexOf(s) + 1)) / (open.length + 1))
   const val = l => l.budget_max || l.budget_min || 0

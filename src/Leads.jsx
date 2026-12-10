@@ -43,7 +43,7 @@ export default function Leads({ query, pipeline }) {
     <section>
       <div className="m-only mpage">
         <div className="mhead">
-          <div><h1>{pipeline ? 'Pipeline' : 'Leads'}</h1><small>{data ? `${data.total} ${pipeline ? 'leads · ' + (m.me.role === 'agent' ? 'mine' : 'team') : label === 'All' ? 'leads · newest first' : label.toLowerCase()}` : 'Loading…'}</small></div>
+          <div><h1>{pipeline ? 'Pipeline' : 'Leads'}</h1><small>{data ? `${data.total} ${pipeline ? 'leads · ' + (m.me.role === 'agent' ? 'mine' : 'team') : label === 'All' ? 'leads · newest first' : label.toLowerCase()}` : <span className="skel-line skel-inline" />}</small></div>
           {pipeline
             ? <div className="mtoggle"><button className={mview === 'list' ? 'on' : ''} onClick={() => setMview('list')} aria-label="List"><Icon name="list" size={18} /></button><button className={mview === 'board' ? 'on' : ''} onClick={() => setMview('board')} aria-label="Board"><Icon name="columns" size={18} /></button></div>
             : <button className="mround" onClick={() => setAdding(!adding)} aria-label="New lead"><Icon name="plus" size={22} /></button>}
@@ -64,6 +64,7 @@ export default function Leads({ query, pipeline }) {
           <div className="chips">{FILTERS.map(([k, l]) => <button key={k} className={f.filter === k ? 'on' : ''} onClick={() => setF({ ...f, filter: k, page: 0 })}>{l}{f.filter === k && data ? ' ' + data.total : ''}</button>)}</div>
           <div className="row between mgroup"><b>{f.filter ? label : 'Newest first'}</b><span className="muted">{data?.rows.length || 0} shown</span></div>
           <div className="mlist">{data?.rows.map(l => <MLeadCard key={l.id} l={l} />)}</div>
+          {!data && [0, 1, 2, 3].map(i => <Skeleton key={i} className="mcard" rows={2} />)}
           {data?.rows.length === 0 && <p className="muted">No leads match.</p>}
           {!board && data?.total > 50 && <div className="row between mgroup">
             <button className="ghost" disabled={!f.page} onClick={() => setF({ ...f, page: f.page - 1 })}>← Prev</button>
